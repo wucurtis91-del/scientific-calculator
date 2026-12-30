@@ -185,6 +185,7 @@ struct CWList: View {
                 withAnimation(still ? nil : Moves.fade(0.1)) { proxy.scrollTo(next) }
             }
             .onAppear { if focus > 0 { proxy.scrollTo(focus,anchor:.center) } }
+            .onChange(of:high) { if focus > 0 { proxy.scrollTo(focus) } }      // 窗口拖矮了，选中的那一条还要露着
         }
     }
     @ViewBuilder private var legend: some View {

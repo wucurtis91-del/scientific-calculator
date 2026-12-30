@@ -3,6 +3,7 @@ import SwiftUI
 /// 保留原始数值，点中数字时直接传回计算器，避免用显示精度再算一遍。
 struct SciOutput: View {
     let desk: CalcDesk, wide: CGFloat, high: CGFloat, u: CGFloat
+    var bare = false                                                     // 旁边一直有整套键的，底下不再摆返回那两颗
     private var report: SciReport { desk.panel.report }
     private var again: Bool { [.dice,.coin,.random].contains(desk.panel.form.tool) }
     private var reuse: Bool { report.rows.contains { $0.contains { $0.number != nil } } }
@@ -33,7 +34,7 @@ struct SciOutput: View {
                                 }.padding(.horizontal,14*u).frame(minHeight:44*u)
                             }
                         }.padding(.vertical,5*u)
-                    }
+                    }.scrollBounceBehavior(.basedOnSize).modifier(SoftEnds(tall:14*u))
                 }
                 HStack(spacing:0) {
                     if reuse || !desk.stored.isEmpty { Text(desk.stored.isEmpty ? desk.tr("点数值可继续计算") : desk.stored).lineLimit(1).minimumScaleFactor(0.7).font(Ink.font(13*u)).foregroundStyle(Ink.grey).padding(.leading,12*u) }
@@ -52,14 +53,16 @@ struct SciOutput: View {
                     }.firstClick().accessibilityLabel(desk.tr(copied ? "已复制" : "复制结果")).help(desk.tr("复制结果"))
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity).background(Ink.sheet).clipShape(.rect(cornerRadius:14*u))
-            HStack(spacing:0) {
-                Button { desk.back() } label: { Text(desk.tr("返回修改")) }.buttonStyle(CalcCap(key:.clear,u:u)).firstClick()
-                if again {
-                    Button { copied = false; desk.run(inPlace:true) } label: { Text(desk.tr("再算一次")) }.buttonStyle(CalcCap(key:.equals,u:u)).firstClick()
-                } else {
-                    Button { desk.go(.keys) } label: { Text(desk.tr("回到计算")) }.buttonStyle(CalcCap(key:.add,u:u)).firstClick()
-                }
-            }.font(Ink.font(15*u,nil,.medium)).frame(height:46*u)
+            if !bare || again {
+                HStack(spacing:0) {
+                    Button { desk.back() } label: { Text(desk.tr("返回修改")) }.buttonStyle(CalcCap(key:.clear,u:u)).firstClick()
+                    if again {
+                        Button { copied = false; desk.run(inPlace:true) } label: { Text(desk.tr("再算一次")) }.buttonStyle(CalcCap(key:.equals,u:u)).firstClick()
+                    } else {
+                        Button { desk.go(.keys) } label: { Text(desk.tr("回到计算")) }.buttonStyle(CalcCap(key:.add,u:u)).firstClick()
+                    }
+                }.font(Ink.font(15*u,nil,.medium)).frame(height:46*u)
+            }
         }
     }
     /// 翻看旧结果时直接显示原式。长算式可横向滚动，方向键始终可见。

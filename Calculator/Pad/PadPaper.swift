@@ -1,0 +1,126 @@
+import SwiftUI
+
+/// 写算式的那张纸。从上往下写，算过的留在上面：式子点一下拿下来接着改，答案点一下当一个数用。
+struct PadPaper: View {
+    let desk: CalcDesk, wide: CGFloat, high: CGFloat, u: CGFloat
+    @State private var seat = ScrollPosition(edge:.bottom)
+    @Environment(\.accessibilityReduceMotion) private var still
+    var body: some View {
+        let c = desk.c, side = 16*u, room = wide-side*2
+        let fold = CalcFold(c,room:room,high:max(110*u,high*0.72),u:u*1.42)
+        ScrollView {
+            VStack(alignment:.leading,spacing:0) {
+                ForEach(c.past.indices,id:\.self) { i in
+                    PadPast(desk:desk,p:c.past[i],room:room,u:u,on:desk.browse == i).id(i)
+                }
+                now(c,fold,room).padding(.top,10*u)
+            }
+            .padding(.horizontal,side).padding(.vertical,6*u)
+            .frame(maxWidth:.infinity,minHeight:high,alignment:.top)
+            .contentShape(.rect)
+            .contextMenu { menu }
+        }
+        .scrollPosition($seat)
+        .defaultScrollAnchor(.bottom,for:.initialOffset).defaultScrollAnchor(.bottom,for:.sizeChanges)
+        .scrollIndicators(.never).scrollBounceBehavior(.basedOnSize)
+        .modifier(SoftEnds(tall:18*u))
+        .frame(width:wide,height:high)
+        .onChange(of:c.line) { seat.scrollTo(edge:.bottom) }
+        .onChange(of:c.now) { seat.scrollTo(edge:.bottom) }
+        .onChange(of:desk.browse) { _,i in
+            withAnimation(still ? nil : Moves.fade(0.14)) {
+                if let i { seat.scrollTo(id:i,anchor:.center) } else { seat.scrollTo(edge:.bottom) }
+            }
+        }
+    }
+    @ViewBuilder private func now(_ c: Calculator,_ f: CalcFold,_ room: CGFloat) -> some View {
+        let row = c.now?.row ?? c.line.row, spot = c.now == nil ? c.line.spot : nil
+        if f.beside {
+            HStack(spacing:0) {
+                CalcNowLine(ink:f.ink,row:row,spot:spot,room:f.ink.box.width+7,high:f.line,u:u)
+                Spacer(minLength:0)
+                answer(c,f)
+            }
+        } else {
+            VStack(alignment:.leading,spacing:6*u) {
+                CalcNowLine(ink:f.ink,row:row,spot:spot,room:room,high:f.line,u:u)
+                VStack(alignment:.trailing,spacing:2*u) {
+                    if let say = c.say {
+                        Text(desk.tr(say)).font(Ink.font(17*u)).fixedSize(horizontal:false,vertical:true)
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                    } else if c.now != nil { answer(c,f); beside(c) }
+                    else if !c.word.isEmpty {                            // 键盘敲了一半的 si，让他看见
+                        Text(c.word).font(Ink.font(18*u,Ink.exam)).foregroundStyle(Ink.grey).frame(maxWidth:.infinity,alignment:.leading)
+                    }
+                }.frame(maxWidth:.infinity,minHeight:f.foot,alignment:.topTrailing)
+                    .animation(still ? nil : Moves.fade(0.11),value:desk.output)
+            }
+        }
+    }
+    @ViewBuilder private func answer(_ c: Calculator,_ f: CalcFold) -> some View {
+        if let n = c.now {
+            MathLine(tree:CalcFold.tree(n),size:f.size).fixedSize()
+                .accessibilityLabel(desk.tr("等于")+" "+(desk.output ?? n.value.plain)).accessibilityIdentifier("答案")
+                .id(desk.output).transition(still ? .opacity : .opacity.combined(with:.offset(y:4*u)))
+                .draggable(desk.output ?? n.value.plain)
+        }
+    }
+    /// 答案的另一种写法：写着根号、分数时给小数，写着小数时给精确值。点一下两个对调。
+    @ViewBuilder private func beside(_ c: Calculator) -> some View {
+        if let n = c.now, let tree = other(n) {
+            Button { CalcClicks.key(.shift); desk.flipOutput() } label: {
+                MathLine(tree:tree,size:18*u).fixedSize().foregroundStyle(Ink.grey)
+                    .frame(minWidth:44*u,minHeight:40*u,alignment:.trailing).contentShape(.rect)
+            }.buttonStyle(.plain).firstClick().accessibilityLabel(desk.tr("标准 ↔ 小数"))
+        }
+    }
+    private func other(_ n: Calculator.Past) -> MathTree? {
+        guard n.extra == .normal, !desk.prefs.io.linear, desk.engShift == 0, let shown = desk.output else { return nil }
+        let decimal = n.value.plain
+        if desk.panel.format == .standard, let exact = n.value.cwExact, shown == exact, exact != decimal { return .txt(decimal,"n") }
+        if shown == decimal, let exact = n.value.cwExact, exact != decimal { return n.value.tree(cw:true) }
+        return nil
+    }
+    @ViewBuilder private var menu: some View {
+        if let text = desk.output {
+            Button(desk.tr("复制"),systemImage:"doc.on.doc") { CalcClip.copy(text) }
+        }
+        Button(desk.tr("粘贴"),systemImage:"doc.on.clipboard") {
+            if let text = CalcClip.text { desk.paste(text) }
+        }
+        if let n = desk.c.now {
+            Menu(desk.tr("存入变量"),systemImage:"arrow.down.to.line") {
+                ForEach(CalcMemory.names,id:\.self) { name in Button(name) { desk.store(n.value,in:name) } }
+            }
+        }
+    }
+}
+
+/// 上面算过的一行。式子靠左，答案靠右。
+private struct PadPast: View {
+    let desk: CalcDesk, p: Calculator.Past, room: CGFloat, u: CGFloat, on: Bool
+    var body: some View {
+        let value = p.rendered(style:desk.panel.preferred,options:desk.prefs,digits:desk.panel.digits,shift:0)
+        let exact = p.extra == .normal && !desk.prefs.io.linear && value == p.value.exactly
+        let tree = MathTree.row([.txt("=","n"),.txt(" ","o"),exact ? p.value.tree() : .txt(value,"n")])
+        let box = MathTypesetter().box(tree,19*u,inline:false)
+        let fit = max(0.45,min(1,room*0.42/max(box.width+2,1),72*u/max(box.height+2,1)))
+        HStack(spacing:12*u) {
+            Button { CalcClicks.key(.shift); desk.recall(p) } label: {
+                InkFit(row:p.row,size:19*u,room:room*0.54).frame(maxWidth:.infinity,minHeight:44*u,alignment:.leading).contentShape(.rect)
+            }.accessibilityLabel("↺ "+desk.tr(p.row.spoken)).accessibilityHint(desk.tr("拿下来接着改"))
+            Button { CalcClicks.key(.shift); desk.take(p.value) } label: {
+                MathLine(tree:tree,size:19*u*fit).fixedSize().frame(minWidth:44*u,minHeight:44*u,alignment:.trailing).contentShape(.rect)
+            }.foregroundStyle(Ink.black).accessibilityLabel("= "+value).accessibilityHint(desk.tr("当一个数放进现在这一行"))
+                .draggable(value)
+                .contextMenu {
+                    Button(desk.tr("复制"),systemImage:"doc.on.doc") { CalcClip.copy(value) }
+                    Menu(desk.tr("存入变量"),systemImage:"arrow.down.to.line") {
+                        ForEach(CalcMemory.names,id:\.self) { name in Button(name) { desk.store(p.value,in:name) } }
+                    }
+                }
+        }
+        .buttonStyle(.plain).foregroundStyle(Ink.grey).firstClick()
+        .padding(.horizontal,8*u).background(on ? Ink.pen.opacity(0.10) : .clear,in:.rect(cornerRadius:10*u)).padding(.horizontal,-8*u)
+    }
+}

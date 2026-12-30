@@ -25,7 +25,7 @@ struct PadPaper: View {
         .scrollIndicators(.never).scrollBounceBehavior(.basedOnSize)
         .modifier(SoftEnds(tall:18*u))
         .frame(width:wide,height:high)
-        .onChange(of:high,initial:true) { if let i = desk.browse { seat.scrollTo(id:i,anchor:.center) } }      // 从侧拉换回大窗口，正在翻看的那一行还要露着
+        .onChange(of:high,initial:true) { if !seat.isPositionedByUser, let i = desk.browse { seat.scrollTo(id:i,anchor:.center) } }      // 从侧拉换回大窗口，正在翻看的那一行还要露着
         .onChange(of:c.line) { seat.scrollTo(edge:.bottom) }
         .onChange(of:c.now) { seat.scrollTo(edge:.bottom) }
         .onChange(of:desk.browse) { _,i in

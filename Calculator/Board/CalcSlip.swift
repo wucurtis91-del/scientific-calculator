@@ -57,7 +57,8 @@ struct CalcSlip: View {
         .scrollPosition($seat).defaultScrollAnchor(.bottom).scrollIndicators(.never).modifier(SoftEnds(tall: (full && rest ? 4 : 14) * u))
         .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height - $0.containerSize.height - $0.contentOffset.y < 2 } action: { rest = $1 }
         .frame(height: high).background { RoundedRectangle(cornerRadius: 14 * u, style: .continuous).fill(Ink.sheet) }.clipShape(RoundedRectangle(cornerRadius: 14 * u, style: .continuous))
-        .onChange(of: high, initial: true) {                              // 窗口拖矮了、换成侧拉了，现在这一行或者正在翻看的那一行还要露着
+        .onChange(of: high, initial: true) {                              // 窗口拖矮了、换成侧拉了，现在这一行或者正在翻看的那一行还要露着。手指往上翻着的时候不去动它
+            guard !seat.isPositionedByUser else { return }
             if let i = desk.browse { seat.scrollTo(id: i, anchor: .center) } else { seat.scrollTo(edge: .bottom) }
         }
         .onChange(of: c.line) { seat.scrollTo(edge: .bottom) }.onChange(of: c.now) { seat.scrollTo(edge: .bottom) }

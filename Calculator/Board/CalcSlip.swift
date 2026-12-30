@@ -36,22 +36,23 @@ import SwiftUI
 /// 写着的那一行、答案，往上滚是前面几行。式子点一下拿下来接着改，答案点一下当一个数用
 struct CalcSlip: View {
     let wide: CGFloat, high: CGFloat, u: CGFloat
+    var edge: CGFloat = 3                                                // 上下各空多少，乘 u
     var alone = false                                                    // 手机横着矮：只露现在这一行，上面几行往下拉才看得见，不留半行
     @State private var seat = ScrollPosition(edge: .bottom)
     @State private var rest = true                                       // 停在最底下
     @Environment(\.accessibilityReduceMotion) private var still
     private var desk: CalcDesk { .now }
     var body: some View {
-        let c = desk.c, room = wide - 28 * u, f = CalcFold(c, room: room, high: high - 8 * u, u: u), full = alone || high - 8 * u - f.line - f.foot < 14 * u      // full：现在这一行自己就占满了，上头不留半行
+        let c = desk.c, room = wide - 28 * u, tall = high - (2 * edge + 2) * u, f = CalcFold(c, room: room, high: tall, u: u), full = alone || tall - f.line - f.foot < 14 * u      // full：现在这一行自己就占满了，上头不留半行
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(c.past.indices, id: \.self) { i in
                     CalcOldLine(p:c.past[i],room:room,u:u)
                         .background(desk.browse == i ? Ink.pen.opacity(0.10) : .clear,in:.rect(cornerRadius:6*u)).id(i)
                 }
-                now(c, f, room).padding(.top, 2 * u).frame(minHeight: full ? high - 6 * u : nil, alignment: .center)
+                now(c, f, room).padding(.top, 2 * u).frame(minHeight: full ? high - 2 * edge * u : nil, alignment: .center)
             }
-            .padding(.horizontal, 14 * u).padding(.vertical, 3 * u).frame(maxWidth: .infinity, minHeight: high, alignment: .bottom)
+            .padding(.horizontal, 14 * u).padding(.vertical, edge * u).frame(maxWidth: .infinity, minHeight: high, alignment: .bottom)
         }
         .scrollPosition($seat).defaultScrollAnchor(.bottom).scrollIndicators(.never).modifier(SoftEnds(tall: (full && rest ? 4 : 14) * u))
         .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height - $0.containerSize.height - $0.contentOffset.y < 2 } action: { rest = $1 }
@@ -108,7 +109,7 @@ struct CalcOldLine: View {
         .buttonStyle(.plain).foregroundStyle(Ink.grey).firstClick()
     }
 }
-/// 正在写的那一行，多大由 Fold 定。写长了缩到六成还放不下，就让光标那一截露着，藏着字的那一头淡掉。点哪里光标去哪里
+/// 正在写的那一行，多大由 CalcFold 定。写长了缩到六成还放不下，就让光标那一截露着，藏着字的那一头淡掉。点哪里光标去哪里
 struct CalcNowLine: View {
     let ink: CalcInk, row: CalcRow, spot: CalcSpot?, room: CGFloat, high: CGFloat, u: CGFloat
     @State private var pan = CWScroll()

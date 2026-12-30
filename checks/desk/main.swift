@@ -323,6 +323,12 @@ import Foundation
         d.hear(.escape); try test("Esc 先清这一行",d.c.line.empty && d.c.now == nil)
         try test("已经空了，Esc 不收",!d.hear(.escape))
         d.hear(.paste("2^10")); d.hear(.enter); try expect("1024")
+        for ch in "Ans+1" { d.hear(.text(String(ch))) }
+        try test("敲 Ans 不会变成变量 A",d.c.line.row == [.sign(.ans),.sign(.add),.sign(.digit(1))])
+        d.hear(.enter); try expect("1025")
+        for ch in "A+ 2nCr1" { d.hear(.text(String(ch))) }
+        try test("变量 A 和 nCr 照旧",d.c.line.row.first == .sign(.variable("A")) && d.c.line.row.contains(.sign(.nCr)))
+        d.hear(.escape)
         d.hear(.text("5")); d.hear(.text("7")); d.hear(.delete); d.hear(.enter); try expect("5")
         d.hear(.text("8")); d.hear(.text("9")); d.hear(.undo); d.hear(.enter); try expect("8")
         try test("功能键的字符不当字收",!d.hear(.text("\u{F704}")) && !d.hear(.text("")))

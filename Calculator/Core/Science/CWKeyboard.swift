@@ -156,8 +156,8 @@ struct CWLayout: Sendable {
             K("↑",.key(.up),"向上"), K("⇈",.pageBy(-1),"向上翻页")
         ]
         let b: [K] = [
-            K("设置",.page(.settings)), K("↩",.back,"返回"), K("←",.key(.left),"向左",L("⇤",.boundary(false),"⇤")),
-            K("OK",.ok), K("→",.key(.right),"向右",L("⇥",.boundary(true),"⇥")), K("⇊",.pageBy(1),"向下翻页")
+            K("设置",.page(.settings)), K("↩",.back,"返回"), K("←",.key(.left),"向左",L("⇤",.boundary(false),"到行首")),
+            K("OK",.ok), K("→",.key(.right),"向右",L("⇥",.boundary(true),"到行尾")), K("⇊",.pageBy(1),"向下翻页")
         ]
         let c: [K] = [
             K("SHIFT",.shift), K("变量",.page(.memory)), K("函数",.page(.cw(.functions))),

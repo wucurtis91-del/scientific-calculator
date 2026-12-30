@@ -709,6 +709,8 @@ extension Calculator {
             let name = ["𝑥": "x", "𝑦": "y", "𝑧": "z"][String(c)] ?? String(c)
             settle(); hit(.variable(name)); return
         }
+        // 一个字一个字敲 Ans：A 已经先当变量落下了，n、s 跟上来才知道是 Ans
+        if word == "n", c == "s" || c == "S", now == nil, line.spot.at > 0, line.here[line.spot.at - 1].is(.variable("A")) { word = ""; line.back(); hit(.ans); return }
         if c.isASCII, c.isLetter { letter(Character(c.lowercased())); return }
         finish(); let before = line.spot.at > 0 && now == nil ? line.here[line.spot.at - 1] : nil, bare = now == nil && (before == nil || before!.op || before!.is(.open))      // bare：光标前面没有数
         switch c {

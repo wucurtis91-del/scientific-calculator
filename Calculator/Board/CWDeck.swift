@@ -39,7 +39,7 @@ struct CWDeck: View {
         } label: {
             ZStack(alignment:.center) {
                 if !caption.isEmpty && rich {
-                    Text(desk.tr(caption)).font(Ink.font(9*u,nil,.semibold))
+                    Group { if let icon = key.alt?.action.icon { Image(systemName:icon) } else { Text(desk.tr(caption)) } }.font(Ink.font(9*u,nil,.semibold))
                         .foregroundStyle(key.action == .key(.equals) ? Color.white.opacity(0.87) : Ink.pen)
                         .lineLimit(1).minimumScaleFactor(0.7)
                         .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topTrailing)
@@ -115,6 +115,8 @@ private extension CWAction {
         case .pageBy(let d): d > 0 ? "chevron.down.2" : "chevron.up.2"
         case .back: "arrow.uturn.backward"
         case .key(.back): "delete.backward"
+        case .boundary(let end): end ? "arrow.right.to.line" : "arrow.left.to.line"
+        case .polar: "angle"
         default: nil
         }
     }

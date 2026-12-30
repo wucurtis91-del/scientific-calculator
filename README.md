@@ -14,13 +14,33 @@ A scientific calculator for iPhone and iPad, written in Swift and SwiftUI. It wo
 - 十三种计算模式，包括方程、函数表、统计、概率分布、矩阵、向量、复数、进制和电子表格。
 - 中文和英文，浅色和深色，支持旁白和外接键盘。
 
-## Build · 编译
+## 装到自己的 iPhone 或 iPad 上
 
-Xcode 27 or later, iOS / iPadOS 26 or later. Open `Calculator.xcodeproj` and run the `Calculator` scheme.
+不用付费的开发者账号，普通的 Apple ID 就行。要准备：一台 Mac、一根数据线、系统是 iOS 或 iPadOS 26 以上的设备。
 
-To run it on your own device, create `Config/Local.xcconfig` (git ignores it) with your team and an identifier of your own:
+1. 在 Mac 的 App Store 里装 **Xcode**（这里用的是 Xcode 27），打开一次，让它把 iOS 的组件装好。
+2. 下载代码：点这个页面上的 **Code → Download ZIP** 再解压，或者在终端里运行
 
-用 Xcode 27 以上打开 `Calculator.xcodeproj` 就能运行，系统要 iOS、iPadOS 26 以上。装到自己的设备上，要新建一个 `Config/Local.xcconfig`（不会进仓库）：
+   ```
+   git clone https://github.com/wucurtis91-del/scientific-calculator.git
+   ```
+
+3. 双击打开 `Calculator.xcodeproj`。
+4. 菜单栏 **Xcode → Settings → Apple Accounts**，把自己的 Apple ID 加进去。
+5. 左边点最上面蓝色的 **Calculator**，中间选 **TARGETS → Calculator → Signing & Capabilities**：
+   - **Team** 选自己的名字（免费账号后面写着 Personal Team）；
+   - **Bundle Identifier** 改成别人没用过的，例如 `com.你的名字拼音.calculator`。不改的话，签名时可能报这个标识已经有人用了。
+6. 用数据线连上手机，在手机上点「信任」。打开手机的 **设置 → 隐私与安全性 → 开发者模式**，按提示重启。没有这一项的话，先在 Xcode 里选中这台手机，它就会出现。
+7. Xcode 窗口顶上的设备选自己的手机，按左上角的三角形（或 ⌘R）。第一次要编译一两分钟。
+8. 手机上如果提示「不受信任的开发者」，去 **设置 → 通用 → VPN 与设备管理**，点自己的 Apple ID，选「信任」，再打开。
+
+用免费账号签的，7 天后会打不开，连上电脑再按一次 ⌘R 就好；同一台设备上最多装 3 个这样的 app。付费的开发者账号没有这个限制。
+
+## Build it yourself
+
+You need Xcode (27 is what this was built with) and a device or simulator on iOS / iPadOS 26 or later. A free Apple Account is enough. Open `Calculator.xcodeproj`, choose your team under **Signing & Capabilities**, change the bundle identifier to one of your own, pick your device and run. With a free account the app stops opening after 7 days until you run it from Xcode again.
+
+If you pull updates often, keep your settings out of the project file by putting them in `Config/Local.xcconfig`, which git ignores:
 
 ```
 DEVELOPMENT_TEAM = XXXXXXXXXX

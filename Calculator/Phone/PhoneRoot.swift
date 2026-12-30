@@ -27,7 +27,7 @@ struct PhoneRoot: View {
                 if desk.sleeping {
                     Text(desk.tr("已关机")).font(Ink.font(14 * p.u)).foregroundStyle(Ink.grey).frame(width: p.wide, height: p.slip)
                 } else {
-                    CalcSlip(wide: p.wide, high: p.slip, u: p.ink, alone: p.flat).contrast(1 + Double(desk.prefs.contrast - 5) * 0.08)
+                    CalcSlip(wide: p.wide, high: p.slip, u: p.ink, edge: p.flat ? 3 : 9, alone: p.flat).contrast(1 + Double(desk.prefs.contrast - 5) * 0.08)
                 }
             }
             CWDeck(desk: desk, wide: p.wide, height: p.deck, u: p.u, flat: p.flat)

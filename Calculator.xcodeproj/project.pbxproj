@@ -3,7 +3,7 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 90;
+	objectVersion = 77;
 	objects = {
 
 /* Begin PBXFileReference section */
@@ -42,13 +42,13 @@
 /* Begin PBXProject section */
 		C0DE00000000000000000060 /* Project object */ = {
 			isa = PBXProject;
-			attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2700; };
+			attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2600; };
 			buildConfigurationList = C0DE00000000000000000050 /* Build configuration list for PBXProject "Calculator" */;
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (en, "zh-Hans", Base);
 			mainGroup = C0DE00000000000000000030;
-			preferredProjectObjectVersion = 90;
+			preferredProjectObjectVersion = 77;
 			productRefGroup = C0DE00000000000000000031 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";

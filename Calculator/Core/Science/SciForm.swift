@@ -173,7 +173,7 @@ struct SciForm: Sendable {
         }
         switch tool {
         case .polynomial,.inequality:
-            let degree = pick("degree","次数",["二次","三次","四次"])
+            let degree = pick("degree","方程次数",["二次","三次","四次"])
             let signs = [">","<","≥","≤"]
             let sign = tool == .inequality ? signs[pick("sign","不等号",signs)] : "="
             s.hint = ["ax² + bx + c","ax³ + bx² + cx + d","ax⁴ + bx³ + cx² + dx + e"][degree] + " \(sign) 0"

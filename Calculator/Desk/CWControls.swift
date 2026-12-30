@@ -310,6 +310,7 @@ import SwiftUI
         }
     }
     func store(_ value: CalcValue, in name: String) {
+        if calculation != nil { stop() }                                 // 后台算完会整个换掉，先停下，存的数才留得住
         c.memory.values[name] = value
         stored = name + " = " + prefs.registerText(name,in:c.memory)
         panel.error = nil; tapped()

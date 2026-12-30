@@ -69,11 +69,12 @@ import SwiftUI
         }
     }
     func undoKey() {
+        stop()
         if let prior = undo {
             let saved = c.memory, unit = c.angle
             undo = c; c = prior; c.memory = saved
             panel.basic(); freshLine(); applySettings()
-            stop(); tapped(); c.relight()
+            tapped(); c.relight()
             if c.angle != unit { retune(unit) }                      // 撤消的是算式，角度单位照现在的。单位没变就不重算：A+1→A 再算一遍，A 就多加一次
         } else if c.canUndo { c.undo(); panel.basic() }
         else { panel.error = "没有可撤消的输入。" }
@@ -177,7 +178,7 @@ import SwiftUI
     }
     func pasteFields(_ text: String) {
         stop(); panel.error = nil; stored = ""
-        let text = prefs.comma ? text.components(separatedBy:.newlines).map { $0.components(separatedBy:"\t").map(plain).joined(separator:"\t") }.joined(separator:"\n") : text
+        let text = prefs.comma ? text.split(omittingEmptySubsequences:false,whereSeparator:\.isNewline).map { $0.components(separatedBy:"\t").map(plain).joined(separator:"\t") }.joined(separator:"\n") : text
         let rows = text.split(whereSeparator:\.isNewline).map { $0.components(separatedBy:"\t") }
         guard text.count <= 4096 else { panel.error = "一次粘贴的内容过长。"; return }
         do { if try panel.form.pasteGrid(text) { return } }

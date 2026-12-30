@@ -44,7 +44,7 @@ struct PhonePlan: Equatable {
     init(_ size: CGSize) {
         flat = size.width > size.height * 1.15 || size.height < 560 && size.width >= 480      // iPad 上接近正方的矮窗口竖着排，键会太矮
         if flat {
-            wide = min(size.width - 12, 940); u = min(max(size.height / 370, 0.88), 1.2)
+            wide = min(size.width - 12, 940); u = max(min(size.height / 370, 1.2, wide / 640), 0.7)      // 矮而窄的 iPad 窗口，字号还得看宽度
             strip = 40 * u; gap = 6 * u
             let room = max(size.height - strip - gap - 4, 200)
             slip = min(max(room * 0.27, 72), 130); deck = room - slip
@@ -53,7 +53,7 @@ struct PhonePlan: Equatable {
             wide = min(size.width - (size.width < 380 ? 12 : 16), 560); u = min(max(wide / 335, 0.88), 1.25)
             strip = 44 * min(u, 1.15); gap = 8 * u
             let room = max(size.height - strip - gap - 4, 300)
-            deck = min(max(room - 270 * u, wide * 1.25), room - (room < 480 ? 84 : 120) * u); slip = room - deck
+            deck = min(max(room - 270 * u, wide * 1.25), room - (room < 540 ? 84 : 120) * u); slip = room - deck
             ink = min(max(slip / 150, 1), 1.4) * min(u, 1.15); key = min(deck / 8.2, 60 * u)
         }
     }

@@ -140,7 +140,7 @@ struct SciOutput: View {
             Button { desk.receive(v) } label: {
                 Text(text).font(Ink.font((size+2)*u,Ink.exam)).monospacedDigit().foregroundStyle(Ink.pen)
                     .multilineTextAlignment(.trailing).minimumScaleFactor(full ? 0.72 : 1)
-                    .frame(minWidth:32*u,minHeight:44*u).contentShape(.rect)
+                    .frame(minWidth:32*u,minHeight:44*u,alignment:full ? .trailing : .center).contentShape(.rect)
             }.firstClick().accessibilityLabel(text).help(desk.tr("用这个数继续计算"))
                 .contextMenu {
                     ForEach(CalcMemory.names,id:\.self) { name in

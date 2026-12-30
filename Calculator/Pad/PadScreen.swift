@@ -61,8 +61,8 @@ private struct PadForm: View {
     let desk: CalcDesk, wide: CGFloat, high: CGFloat, u: CGFloat
     var body: some View {
         let words = desk.panel.solverPause == nil ? desk.padExtras : []
-        // 先看一行最多摆几个，再把几行分匀，不留只剩一个的尾巴
-        let most = max(1,Int(wide/((words.allSatisfy { $0.count < 3 } ? 45 : 52)*u)))
+        // 一颗至少留 45 到 50 点宽，手指点得准就行，能摆成一行就不占两行。摆不下的几行分匀，不留只剩一个的尾巴
+        let most = max(1,Int(wide/(words.allSatisfy { $0.count < 3 } ? 45 : 50)))
         let rows = (words.count+most-1)/most, per = rows == 0 ? 1 : (words.count+rows-1)/rows, tall = CGFloat(rows)*42*u
         VStack(spacing:0) {
             SciInput(desk:desk,wide:wide,high:high-tall,key:0,u:u,flat:false,bare:true)
@@ -78,7 +78,7 @@ private struct PadForm: View {
     }
     private func key(_ word: String,_ w: CGFloat) -> some View {
         Button { CalcClicks.label(word); desk.padType(word) } label: {
-            Text(desk.tr(word)).font(Ink.font(15*u,nil,.medium)).foregroundStyle(Ink.pen)
+            Text(desk.tr(word)).font(Ink.font(min(15*u,w*(word.count > 2 ? 0.29 : 0.36)),nil,.medium)).foregroundStyle(Ink.pen)
                 .lineLimit(1).minimumScaleFactor(0.65).padding(.horizontal,3*u)
         }.buttonStyle(CalcCap(key:.add,u:u)).firstClick().frame(width:w,height:42*u)
     }

@@ -225,7 +225,7 @@ struct CWList: View {
                 }.padding(.horizontal,8*u).frame(maxWidth:.infinity,minHeight:44*u).contentShape(.rect)
             }.firstClick().disabled(item.disabled).opacity(item.disabled ? 0.45 : 1)
                 .accessibilityLabel(page == .memory ? desk.tr("变量")+" "+name : name)
-                .accessibilityValue(desk.tr(item.detail))
+                .accessibilityValue(desk.tr(item.detail)).accessibilityAddTraits(item.selected ? .isSelected : [])
             if page == .memory && desk.editing == nil {
                 Button { CalcClicks.key(.shift); desk.register(item.name) } label: {
                     Text(desk.tr("存入")).font(Ink.font(13*u,nil,.semibold)).foregroundStyle(Ink.pen)

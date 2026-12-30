@@ -113,7 +113,7 @@ extension SciForm {
         default: return []
         }
     }
-    // 第 76、92、94、106、108、123、129、134 页。存储的是选中格的数值，
+    // 存储的是选中格的数值，
     // 不能要求整张表已填完，也不能把一列逗号分隔的数据当成一个数。
     func canStoreCell(at index: Int) -> Bool {
         guard fields.indices.contains(index) else { return false }

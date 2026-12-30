@@ -308,6 +308,9 @@ import Foundation
         d.go(.settings); try choose("系统设置","按键震动","关"); try test("关掉按键震动",!d.prefs.haptic)
         d.perform(.reset(.all)); try test("恢复默认后都开着",d.prefs.sound && d.prefs.haptic)
         try hardware()
+        try quiet()
+        try pad()
+        try await deep()
         let homes = d.layout.apps.prefix(12)
         for app in homes {
             d.go(.home)
@@ -344,6 +347,88 @@ import Foundation
         d.go(.keys); d.perform(.off); d.hear(.text("1"))
         try test("关机时外接键盘也不收",d.sleeping && d.c.line.empty)
         d.hear(.enter); try test("回车开机",!d.sleeping)
+        restart()
+    }
+    static func say(_ text: String) { for ch in text { d.hear(.text(String(ch))) } }
+    static var a: CalcValue { d.c.memory.read("A") }
+    /// 存数、撤消、换角度单位、复制再粘回来，都不能悄悄换掉一个数
+    static func quiet() throws {
+        restart(); d.change(.degree)
+        say("1→A"); d.hear(.enter); say("A+1→A"); d.hear(.enter)
+        try test("A+1→A 加一次",a.d == 2)
+        d.press(.angle); try test("换单位不再加一次",a.d == 2 && d.output == "2")
+        d.press(.angle); say("7"); d.hear(.undo); try test("撤消不再加一次",a.d == 2 && d.output == "2")
+        d.press(.angle); try test("撤消以后换单位也不加",a.d == 2); d.press(.angle)
+        say("sin(30)→A"); d.hear(.enter); d.press(.angle); try test("换单位，存的数跟着答案换",abs(a.d-sin(30)) < 1e-12)
+        d.press(.angle); try test("换回来",abs(a.d-0.5) < 1e-12)
+        restart(); say("3→x:4→y"); d.hear(.enter); d.hear(.enter); d.hear(.paste("pol(x,y)")); d.hear(.enter); let polar = d.output
+        d.press(.angle); try test("Pol 换单位从原来的 x、y 算",d.c.memory.read("x").d == 5 && d.output != polar); d.press(.angle); try expect(polar ?? "")
+        restart(); say("1→A"); d.hear(.enter); say("A+1→A"); d.hear(.enter); d.c.memory.values["A"] = CalcValue(CalcRatio(whole:10)); d.press(.angle)
+        try test("后来改过的变量不动",a.d == 10); d.press(.angle)
+        restart(); say("Ran#"); d.hear(.enter); let roll = d.output; d.press(.angle); try test("随机数换单位不重抽",d.output == roll); d.press(.angle)
+        restart(); say("1+1"); d.hear(.enter); d.receive(CalcValue(CalcRatio(whole:9))); d.hear(.undo); say("+1"); d.hear(.enter); try expect("3")
+        restart(); d.hear(.paste("sum(sin(x)/x,1,9999)")); d.hear(.enter); let turn = Date(); d.press(.angle)
+        try test("长求和换单位不卡住",Date().timeIntervalSince(turn) < 0.1)
+        restart(); say("12"); d.press(.angle); let now = d.c.angle; d.hear(.undo)
+        try test("撤消不改角度单位",d.c.angle == now && d.c.line.row == [.sign(.digit(1))]); d.press(.angle)
+        restart(); say("3="); try expect("3"); say("+4="); try expect("7")
+        d.editExpression(variable:"B"); say("5="); try test("改变量时 = 就是存",d.editing == nil && d.c.memory.read("B").d == 5)
+        d.editExpression(variable:"B"); let unit = d.c.angle; d.press(.angle)
+        try test("改变量时不换单位",d.c.angle == unit); d.cancelField()
+        restart(); say("1+1="); d.hear(.escape); d.hear(.up); try test("翻到旧的一行",d.browse != nil)
+        d.hear(.escape); try test("Esc 退出翻看",d.browse == nil)
+        say("si"); d.hear(.escape); try test("Esc 清掉敲了一半的字",d.c.word.isEmpty)
+        for (text,answer) in [("1 2/3","5/3"),("12 3/4","51/4"),("0.(3)","1/3"),("0.1(6)","1/6"),("1\u{202F}234/5","1234/5"),("1 234/5","1234/5"),("1,234","1234"),("2(3)","6")] {
+            restart(); d.hear(.paste(text)); d.hear(.enter); try expect(answer)
+        }
+        restart(); d.prefs.comma = true; d.prefs.group = true
+        for sum in ["1/8","12345/8","1.234*10^20"] {
+            d.hear(.escape); d.hear(.escape); say(sum); d.hear(.enter); d.panel.format = .decimal
+            guard let shown = d.output, let was = d.c.now?.value.d else { throw Problem(description:sum) }
+            d.hear(.copy); d.hear(.escape); d.hear(.paste(CalcClip.text ?? "")); d.hear(.enter)
+            try test("逗号小数点复制再粘 "+shown,abs((d.c.now?.value.d ?? 0)-was) <= abs(was)*1e-9)
+        }
+        d.go(.form(.stats)); d.keyboardKey("AC"); d.hear(.paste("0,125")); try test("表单里也一样",d.panel.form.values.first == "0.125")
+        restart()
+        d.go(.form(.polynomial)); d.keyboardKey("AC"); d.editExpression()
+        d.press(.variable("A")); d.press(.variable("C")); d.saveField()
+        try test("A × C 不是清空",d.panel.form.values.first == "AC")
+        d.go(.form(.polynomial)); say("3"); d.hear(.text("="))
+        try test("系数里不写等号",d.panel.form.values.first == "3")
+        d.stop(); restart()
+    }
+    /// 套得很深的式子不能把栈撑爆。检查是不优化编的，跟别人在 Xcode 里直接运行的一样
+    static func deep() async throws {
+        restart(); say(String(repeating:"(",count:70)+"5"); d.hear(.enter); try await finish()
+        try test("七十层括号",d.output == "5" || d.c.say != nil)
+        for (sum,answer) in [("integral(1/(1+1/(1+x)),0,1)",1-log(1.5)),("integral(exp(-x^2/2)/√(2π),0,1)",0.341344746068543),("sum(1/(1+1/(1+x)),1,5)",2.0/3+3.0/4+4.0/5+5.0/6+6.0/7)] {
+            restart(); d.hear(.paste(sum)); d.hear(.enter); try await finish()
+            guard let v = d.c.now?.value.d else { throw Problem(description:"没算出来 "+sum+"  "+(d.c.say ?? "")) }
+            try test(sum,abs(v-answer) < 1e-8)
+        }
+        d.go(.form(.integral)); d.keyboardKey("AC"); d.panel.form.insert("1/(1+1/(1+1/(1+x)))")
+        for n in ["0","1"] { d.keyboardKey("下一格"); d.keyboardKey(n) }
+        d.keyboardKey("计算"); try await finish()
+        try test("定积分表单",d.panel.page == .result)
+        // 算到一半不要了，马上停，不接着占着处理器
+        restart(); d.hear(.paste("sum(sin(x)*cos(x)*exp(1/x)/ln(x+1),1,9999)")); d.hear(.enter); let begun = Date()
+        d.hear(.escape); try test("取消不用等",!d.busy && Date().timeIntervalSince(begun) < 0.3)
+        restart()
+    }
+    /// iPad 键盘一直在旁边：菜单开着的时候，不能改到菜单后面那一行
+    static func pad() throws {
+        restart(); say("12+34"); let line = d.c.line.row
+        d.go(.cw(.list))
+        for action: CWAction in [.key(.back),.insert,.boundary(false),.equality,.approximate] {
+            try test("菜单里没用的键淡下去",!d.padTakes(action)); d.padSend(action)
+        }
+        try test("后面那一行没动",d.c.line.row == line && !d.c.verify && !d.c.inserting && d.panel.page == .cw(.list))
+        d.padHear(.delete); try test("外接键盘的删除只退菜单",d.c.line.row == line)
+        d.go(.home); try test("主屏上编号对得上的键才亮",d.layout.apps.allSatisfy { app in app.shortcut.isEmpty || d.answers(app.shortcut) })
+        d.go(.cw(.tools)); let list = d.currentOptions
+        for i in 0..<9 { try test("工具里第 \(i+1) 项",d.padTakes(.key(.digit(i+1))) == (i < list.count && !list[i].disabled)) }
+        d.go(.form(.complex)); try test("复数没有历史，上下键不亮",!d.padTakes(.key(.down)))
+        d.go(.form(.polynomial)); try test("方程的上下键照样走行",d.padTakes(.key(.down)))
         restart()
     }
 }

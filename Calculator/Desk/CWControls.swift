@@ -126,13 +126,26 @@ import SwiftUI
             currentIndex = layout.apps.firstIndex(where:{ $0.page == destination }) ?? 0
             go(destination); return true
         }
+        guard let index = numbered(raw) else { return false }
+        choose(index); return true
+    }
+    /// 这个编号在当前菜单里是第几项，没有这一项就是 nil
+    private func numbered(_ raw: String) -> Int? {
         let key = CWLayout.normalized(raw)
-        guard let i = CWLayout.shortcuts.firstIndex(of:key) else { return false }
-        var index = i
+        guard var index = CWLayout.shortcuts.firstIndex(of:key) else { return nil }
         if panel.page == .cw(.list) { index += (currentIndex/15)*15 }
         if case .cw(.count(.fixed)) = panel.page, let value = Int(key) { index = value }
-        if currentOptions.indices.contains(index) { choose(index); return true }
-        return false
+        return currentOptions.indices.contains(index) ? index : nil
+    }
+    /// 按这颗编号键有没有用，没用的淡下去
+    func answers(_ raw: String) -> Bool {
+        if panel.page == .memory, editing == nil {
+            let key = CWLayout.normalized(raw)
+            return !currentOptions.isEmpty && (key.count == 1 && Int(key) != nil || [".","−","-"].contains(key))
+        }
+        guard prefs.second else { return false }
+        if panel.page == .home { return layout.app(raw) != nil }
+        return numbered(raw).map { !currentOptions[$0].disabled } ?? false
     }
     func moveMenu(_ action: CWAction) {
         let list = currentOptions, grid = panel.page == .home || panel.page == .cw(.list)

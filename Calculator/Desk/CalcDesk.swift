@@ -74,32 +74,31 @@ import SwiftUI
         if ![.left,.right,.up,.down].contains(k) { undo = c }
         freshLine()
         if k == .equals && c.needsAnalysis {
-            evaluateLine(); tapped(); return
+            evaluate { $0.press(.equals) }; tapped(); return
         }
         c.press(k); taps += 1
         if k == .equals && c.now?.row.contains(.sign(.cw(.dms))) == true { panel.format = .dms }
     }
     /// 长求和和积分均在主线程外试值。继续编辑、收起或切换菜单时放弃先前的计算。
-    func evaluateLine() {
+    func evaluate(_ work: @escaping @Sendable (inout Calculator) -> Void) {
         stop()
         let snapshot = c, token = generation
         busy = true
         let task = Task.detached(priority:.userInitiated) {
-            var next = snapshot
-            next.press(.equals)
-            return next
+            let next = try? CalcRoom.deep { var next = snapshot; work(&next); return next }
+            return next ?? snapshot
         }
         calculation = task
         Task {
             let value = await task.value
             guard generation == token else { return }
-            c = value; calculation = nil; busy = false
+            c = value; calculation = nil; busy = false; keepAngle()
         }
     }
     func place(_ s: CalcSpot) { if calculation != nil { stop() }; browse = nil; c.place(s) }
     func recall(_ p: Calculator.Past) { if calculation != nil { stop() }; undo = c; freshLine(); c.recall(p); taps += 1 }
     func take(_ v: CalcValue) { if calculation != nil { stop() }; undo = c; freshLine(); c.take(v); taps += 1 }
     func type(_ s: String) { guard !sleeping else { return }; if calculation != nil { stop() }; undo = c; freshLine(); c.type(s) }
-    func paste(_ s: String) { guard !sleeping else { return }; if calculation != nil { stop() }; undo = c; freshLine(); c.paste(s) }
+    func paste(_ s: String) { guard !sleeping else { return }; if calculation != nil { stop() }; undo = c; freshLine(); c.paste(plain(s)) }
 
 }

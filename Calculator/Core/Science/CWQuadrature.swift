@@ -1,7 +1,7 @@
 import Foundation
 
 /// 在同一组采样点上比较七点 Gauss 与十五点 Kronrod 估计。节点、权重来自
-/// checks/cw/quadrature.py 的多项式矩条件，不依赖外部计算器或运行库。
+/// checks/quadrature.py 的多项式矩条件，不依赖外部计算器或运行库。
 enum CWQuadrature {
     static let points: [(Double,Double,Double)] = [
         (0, 0.20948214108472783, 0.41795918367346939),
@@ -25,7 +25,7 @@ enum CWQuadrature {
         func sample(_ t: Double) throws -> Double {
             evaluations += 1
             guard evaluations <= 32_000 else { throw bad }
-            try Task.checkCancellation()
+            try CalcRoom.check()
             let u = (t <= 0.5 ? t : 1-t)*halfPi, s = sin(u)
             let x = t == 0.5 ? a+width/2 : t < 0.5 ? a + width*s*s : b - width*s*s
             let value = try f.value(x).d * (width*Double.pi*s*cos(u))

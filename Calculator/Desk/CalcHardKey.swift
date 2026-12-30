@@ -19,11 +19,21 @@ enum CalcHardKey: Equatable {
             if k == .enter { if !busy { run(continuing:panel.solverPause) } } else if k == .escape { back() }
             return true
         }
+        // 键盘上的 = 就是 EXE，只有等号本身要写进去的地方才照字收
+        let k: CalcHardKey = if case .text(let s) = k, s == "=" || s == "＝", !writesEquals { .enter } else { k }
         if panel.page == .keys { return hearLine(k) }
         if panel.isForm { return hearForm(k) }
         if panel.page == .result { return hearResult(k) }
         if panel.page == .cw(.factor) { return hearFactor(k) }
         return hearMenu(k)
+    }
+
+    /// 现在这一格里能写等号：验算、解方程、电子表格的公式
+    var writesEquals: Bool {
+        if panel.page == .keys { return c.verify }
+        guard panel.isForm else { return false }
+        let form = panel.form
+        return form.tool == .solver || form.tool == .sheet || form.tool == .complex && form.choice("verify") == 1
     }
 
     private func printable(_ s: String) -> Bool { !s.isEmpty && s.unicodeScalars.allSatisfy { $0.value >= 32 && !(0xF700...0xF8FF).contains($0.value) } }
@@ -46,7 +56,8 @@ enum CalcHardKey: Equatable {
             CalcClip.copy(text)
         case .escape:                                                    // 头一下清这一行，已经空了就不收
             if editing != nil { cancelField() }
-            else if c.line.empty && c.now == nil && c.say == nil { return false }
+            else if browse != nil { browse = nil; tapped() }
+            else if c.line.empty && c.word.isEmpty && c.now == nil && c.say == nil { return false }
             else { press(.clear) }
         case .text(let s): guard printable(s) else { return false }; type(s)
         case .tab: return false
@@ -67,7 +78,7 @@ enum CalcHardKey: Equatable {
         case .paste(let s): pasteFields(s)
         case .text(let s):
             guard printable(s) else { return false }
-            stop(); panel.error = nil; stored = ""; panel.form.edit(s)
+            stop(); panel.error = nil; stored = ""; panel.form.insert(s)
         case .copy,.undo,.pageUp,.pageDown: return false
         }
         return true

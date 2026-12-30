@@ -16,7 +16,7 @@ A scientific calculator for iPhone and iPad, written in Swift and SwiftUI. It wo
 
 ## 装到自己的 iPhone 或 iPad 上
 
-不用付费的开发者账号，普通的 Apple ID 就行。要准备：一台 Mac、一根数据线、系统是 iOS 或 iPadOS 26 以上的设备。
+不用付费的开发者账号，普通的 Apple ID 就行。要准备：一台 Apple 芯片的 Mac（App Store 里的 Xcode 27 要 macOS 26.6 或更新）、一根数据线、系统是 iOS 或 iPadOS 26 以上的设备。
 
 1. 在 Mac 的 App Store 里装 **Xcode**（这里用的是 Xcode 27），打开一次，让它把 iOS 的组件装好。
 2. 下载代码：点这个页面上的 **Code → Download ZIP** 再解压，或者在终端里运行
@@ -38,9 +38,9 @@ A scientific calculator for iPhone and iPad, written in Swift and SwiftUI. It wo
 
 ## Build it yourself
 
-You need Xcode (27 is what this was built with) and a device or simulator on iOS / iPadOS 26 or later. A free Apple Account is enough. Open `Calculator.xcodeproj`, choose your team under **Signing & Capabilities**, change the bundle identifier to one of your own, pick your device and run. With a free account the app stops opening after 7 days until you run it from Xcode again.
+You need Xcode and a device or simulator on iOS / iPadOS 26 or later. This was built with Xcode 27, which needs an Apple silicon Mac on macOS 26.6 or later. A free Apple Account is enough. Open `Calculator.xcodeproj`, choose your team under **Signing & Capabilities**, change the bundle identifier to one of your own, pick your device and run. With a free account the app stops opening after 7 days until you run it from Xcode again.
 
-If you pull updates often, keep your settings out of the project file by putting them in `Config/Local.xcconfig`, which git ignores:
+If you pull updates often, use `Config/Local.xcconfig`, which git ignores, instead of **Signing & Capabilities**. Settings made there are written into the project and win over this file, so run `git checkout Calculator.xcodeproj` first if you already chose a team:
 
 ```
 DEVELOPMENT_TEAM = XXXXXXXXXX

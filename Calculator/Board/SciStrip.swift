@@ -14,8 +14,8 @@ struct SciStrip: View {
         case .choice(let i):
             let choices = desk.panel.form.layout.choices
             return choices.indices.contains(i) ? choices[i].name : "选择"
-        case .result: return desk.tr(desk.panel.form.tool.rawValue)+desk.tr("结果")
-        case .parameters: return desk.tr(desk.panel.form.tool.rawValue)+desk.tr("设置")
+        case .result: return desk.panel.form.tool.rawValue+"结果"
+        case .parameters: return desk.panel.form.tool.rawValue+"设置"
         case .memory: return "变量"
         case .format: return "结果格式"
         case .constants: return "科学常数"
@@ -49,7 +49,7 @@ struct SciStrip: View {
                     button("123","编号键盘",width:43,on:desk.menuKeys) { desk.menuKeys.toggle(); desk.tapped() }
                 }
                 if desk.panel.page != .home { icon("square.grid.2x2","计算模式") { desk.go(.home) } }
-                if desk.panel.page != .result { angle }
+                if desk.panel.page != .result && desk.editing == nil { angle }
             }
         }.buttonStyle(.plain).foregroundStyle(Ink.black)
     }

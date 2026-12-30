@@ -7,7 +7,8 @@ struct SciOutput: View {
     private var report: SciReport { desk.panel.report }
     private var again: Bool { [.dice,.coin,.random].contains(desk.panel.form.tool) }
     private var reuse: Bool { report.rows.contains { $0.contains { $0.number != nil } } }
-    @State private var copied = false
+    @State private var kept: String?                                     // 复制走的是哪一份，再掷一次骰子就不算复制过
+    private var copied: Bool { kept != nil && kept == desk.reportText }
     var body: some View {
         VStack(spacing:5*u) {
             VStack(alignment:.leading,spacing:0) {
@@ -46,7 +47,7 @@ struct SciOutput: View {
                         }.fixedSize().accessibilityLabel(desk.tr("存入变量"))
                     }
                     Button {
-                        desk.copyReport(); copied = true
+                        desk.copyReport(); kept = desk.reportText
                     } label: {
                         Image(systemName:copied ? "checkmark" : "doc.on.doc").foregroundStyle(Ink.pen)
                             .frame(width:44*u,height:44*u).contentShape(.rect)
@@ -57,7 +58,7 @@ struct SciOutput: View {
                 HStack(spacing:0) {
                     Button { desk.back() } label: { Text(desk.tr("返回修改")) }.buttonStyle(CalcCap(key:.clear,u:u)).firstClick()
                     if again {
-                        Button { copied = false; desk.run(inPlace:true) } label: { Text(desk.tr("再算一次")) }.buttonStyle(CalcCap(key:.equals,u:u)).firstClick()
+                        Button { desk.run(inPlace:true) } label: { Text(desk.tr("再算一次")) }.buttonStyle(CalcCap(key:.equals,u:u)).firstClick()
                     } else {
                         Button { desk.go(.keys) } label: { Text(desk.tr("回到计算")) }.buttonStyle(CalcCap(key:.add,u:u)).firstClick()
                     }
@@ -85,7 +86,6 @@ struct SciOutput: View {
             replayKey("chevron.left","从式尾修改") { desk.editReplay(atStart:false) }
             replayKey("chevron.right","从式首修改") { desk.editReplay(atStart:true) }
         }.buttonStyle(.plain).padding(.horizontal,3*u)
-            .onChange(of:desk.panel.replayIndex) { _,_ in copied = false }
     }
 
     private var rootFormat: some View {
@@ -93,7 +93,7 @@ struct SciOutput: View {
             Text(desk.tr("复数结果")+" · "+desk.c.angle.rawValue)
                 .font(Ink.font(13*u,nil,.medium)).foregroundStyle(Ink.grey).lineLimit(1).minimumScaleFactor(0.75)
             Spacer(minLength:0)
-            PaperTabs(tabs:[.init(id:false,name:"a + bi"),.init(id:true,name:"r∠θ")],on:report.polarRoots,u:u) { to in desk.panel.showRoots(polar:to); copied = false; desk.tapped() }
+            PaperTabs(tabs:[.init(id:false,name:"a + bi"),.init(id:true,name:"r∠θ")],on:report.polarRoots,u:u) { to in desk.panel.showRoots(polar:to); desk.tapped() }
                 .fixedSize().accessibilityElement(children:.contain).accessibilityLabel(desk.tr("本次结果格式"))
         }.padding(.horizontal,14*u).frame(minHeight:44*u)
     }

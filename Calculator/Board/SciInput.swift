@@ -101,9 +101,9 @@ struct SciInput: View {
             Button { desk.go(.parameters) } label: {
                 HStack(spacing:5*u) {
                     Image(systemName:"slider.horizontal.3")
-                    Text(dimensions.isEmpty ? desk.tr("设置") : dimensions)
+                    Text(desk.tr(dimensions.isEmpty ? "设置" : dimensions))
                 }.frame(maxWidth:.infinity,minHeight:34*u).background(Ink.chip,in:.capsule).contentShape(.rect)
-            }.firstClick().accessibilityLabel(desk.tr("设置变量和维数")).accessibilityValue(dimensions)
+            }.firstClick().accessibilityLabel(desk.tr("设置变量和维数")).accessibilityValue(desk.tr(dimensions))
         }.font(Ink.font(14*u,nil,.medium)).foregroundStyle(Ink.pen).lineLimit(1).minimumScaleFactor(0.78)
     }
     private var selectors: some View {
@@ -171,7 +171,7 @@ struct SciInput: View {
                     .overlay { RoundedRectangle(cornerRadius:10*u,style:.continuous).strokeBorder(Ink.pen.opacity(0.75),lineWidth:1.25*u).opacity(on ? 1 : 0) }
                     .animation(Moves.fade(0.12),value:on)
                     .contentShape(.rect)
-                }.firstClick().id(index).accessibilityLabel(desk.tr("输入栏")+" "+desk.tr(field.name)).accessibilityValue(raw.isEmpty ? desk.tr("空") : raw)
+                }.firstClick().id(index).accessibilityLabel(desk.tr("输入栏")+" "+desk.tr(field.name)).accessibilityValue(raw.isEmpty ? desk.tr("空") : displayValue(field,raw:raw,on:on))
                     .accessibilityAddTraits(on ? .isSelected : [])
                     .contextMenu { if form.canStoreCell(at:index) { storeActions(at:index) } }
             }
@@ -283,7 +283,7 @@ struct SciInput: View {
             if let glyph { Image(systemName:glyph).font(Ink.font(15*u,nil,.medium)) }
             else if label == "计算" && desk.busy { ProgressView().controlSize(.small).tint(.white) }
             else {
-                Text(desk.tr(label)).font(Ink.font((number || label.count == 1 ? 20 : label == "计算" ? 16 : 13)*u,nil,label.count > 1 ? .medium : .regular))
+                Text(flat && label == "函数" && desk.prefs.english ? "Func" : desk.tr(label)).font(Ink.font((number || label.count == 1 ? 20 : label == "计算" ? 16 : 13)*u,nil,label.count > 1 ? .medium : .regular))
                     .lineLimit(1).minimumScaleFactor(0.72).padding(.horizontal,3*u)
             }
         }.buttonStyle(CalcCap(key:cap,u:u)).firstClick().accessibilityLabel(desk.tr(name))

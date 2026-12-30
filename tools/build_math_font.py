@@ -54,7 +54,7 @@ f["OS/2"].achVendID = "PMTH"
 if "DSIG" in f:
     del f["DSIG"]
 
-# Keep the underlying Unicode sequence intact for editing, clipboard and scoring.
+# Keep the underlying Unicode sequence intact for editing and the clipboard.
 # Keep operator names like 'min' upright.
 variables = dict(zip("xyXYhklpqACO", "𝑥𝑦𝑋𝑌ℎ𝑘𝑙𝑝𝑞𝐴𝐶𝑂", strict=True))
 remap = {**variables, "-": "−"}

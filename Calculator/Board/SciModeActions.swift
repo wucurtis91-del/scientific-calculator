@@ -184,7 +184,7 @@ struct SciModeActions: View {
         do {
             try await Task.sleep(for:.milliseconds(160))
             let snapshot = SciSheet(key.cells,env)
-            let task = Task.detached(priority:.userInitiated) { try snapshot.values() }
+            let task = Task.detached(priority:.userInitiated) { try CalcRoom.deep { try snapshot.values() } }
             let values = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
             guard !Task.isCancelled, key == previewKey, form.tool == .sheet else { return }
             desk.panel.form.sheetTools.values = values

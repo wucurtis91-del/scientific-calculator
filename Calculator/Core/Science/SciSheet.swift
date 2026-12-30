@@ -92,7 +92,7 @@ struct SciSheet {
     func evaluateDependencies(only selection: [String]? = nil) throws -> [String:CalcValue] {
         var memo = [String:CalcValue](), stack = Set<String>()
         func lookup(_ id: String) throws -> CalcValue {
-            try Task.checkCancellation()
+            try CalcRoom.check()
             if let v = memo[id] { return v }
             guard var text = cells[id] else { return .init(.zero) }
             guard stack.insert(id).inserted else { throw CalcWoe(say:"\(id) 循环引用了自己。") }

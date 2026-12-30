@@ -96,7 +96,7 @@ struct CWField {
                 }
                 restore(saved)
                 panel.form.edit("AC")
-                if !raw.isEmpty { panel.form.edit(raw) }
+                if !raw.isEmpty { panel.form.insert(raw) }
                 panel.error = nil
             }
         } catch { c.explain(error); tapped() }

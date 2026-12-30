@@ -61,6 +61,7 @@ import SwiftUI
     @ObservationIgnored var operation: Task<SciReport,Error>?
     @ObservationIgnored var calculation: Task<Calculator,Never>?
     @ObservationIgnored var generation = 0
+    @ObservationIgnored var turning: CalcAngle?                          // 正在后台按这个单位重算亮着的答案
     @ObservationIgnored var undo: Calculator?
     private(set) var taps = 0
     func tapped() { taps += 1 }
@@ -92,13 +93,13 @@ import SwiftUI
         Task {
             let value = await task.value
             guard generation == token else { return }
-            c = value; calculation = nil; busy = false; keepAngle()
+            c = value; calculation = nil; busy = false; turning = nil; keepAngle()
         }
     }
     func place(_ s: CalcSpot) { if calculation != nil { stop() }; browse = nil; c.place(s) }
     func recall(_ p: Calculator.Past) { if calculation != nil { stop() }; undo = c; freshLine(); c.recall(p); taps += 1 }
     func take(_ v: CalcValue) { if calculation != nil { stop() }; undo = c; freshLine(); c.take(v); taps += 1 }
     func type(_ s: String) { guard !sleeping else { return }; if calculation != nil { stop() }; undo = c; freshLine(); c.type(s) }
-    func paste(_ s: String) { guard !sleeping else { return }; if calculation != nil { stop() }; undo = c; freshLine(); c.paste(plain(s)) }
+    func paste(_ s: String) { guard !sleeping else { return }; if let v = CalcClip.long(s) { take(v); return }; if calculation != nil { stop() }; undo = c; freshLine(); c.paste(plain(s)) }
 
 }

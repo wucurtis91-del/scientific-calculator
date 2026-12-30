@@ -164,14 +164,18 @@ indirect enum CalcAtom: Hashable, Sendable {
 }
 extension CalcRow {
     var size: Int { reduce(0) { $0 + $1.size } }
-    /// 里头套了几层
-    /// 这一行里有随机数
-    var rolls: Bool { contains { atom in
+    /// 这一行会不会抽随机数，用到的 f、g 也往里看
+    func rolls(_ functions: [CalcCall: CalcRow],_ seen: Set<CalcCall> = []) -> Bool { contains { atom in
         if atom.is(.cw(.random)) { return true }
-        if case .call(.ranInt,_) = atom { return true }
-        if case .template(.ranInt,_) = atom { return true }
-        return atom.slots.contains(where:\.rolls)
+        switch atom {
+        case .call(let f,_),.template(let f,_):
+            if f == .ranInt { return true }
+            if !seen.contains(f), functions[f]?.rolls(functions,seen.union([f])) == true { return true }
+        default: break
+        }
+        return atom.slots.contains { $0.rolls(functions,seen) }
     } }
+    /// 里头套了几层
     var deep: Int { map { $0.slots.isEmpty ? 0 : 1 + ($0.slots.map(\.deep).max() ?? 0) }.max() ?? 0 }
     var performsAnalysis: Bool {
         contains { item in
@@ -386,6 +390,7 @@ struct Calculator: Sendable {
     var hasNext: Bool { following != nil }
     var needsAnalysis: Bool {
         line.row.performsAnalysis || following?.performsAnalysis == true || memory.functions.values.contains(where:\.performsAnalysis)
+            || now != nil && before?.functions.values.contains(where:\.performsAnalysis) == true
     }
     private var previous: CalcLine?
     var canUndo: Bool { previous != nil && now == nil }
@@ -433,7 +438,8 @@ struct Calculator: Sendable {
     init(rad: Bool = false) { angle = rad ? .radian : .degree }
     mutating func setAngle(_ unit: CalcAngle) {
         angle = unit
-        guard let shown = now, !shown.row.rolls else { return }             // 随机数换单位不重抽
+        // 随机数换单位不重抽。f、g 照按 EXE 那时候的定义看，后来改过的不算
+        guard let shown = now, !shown.row.rolls((before ?? memory).functions) else { return }
         guard let start = before else { run(); return }
         // 亮着的这一行已经存过一回数了，重算要从按 EXE 之前的变量算起，不然 A+1→A 会多加一次
         let kept = memory
@@ -444,8 +450,13 @@ struct Calculator: Sendable {
         ans = now.value
         // 存进去的那个变量，后来没改过才跟着换
         if let name = landed, kept.values[name] == shown.value { memory.values[name] = now.value }
-        if case .coordinate(let old) = shown.extra, case .coordinate(let new) = now.extra, kept.values["x"] == old.first { memory.recordCoordinate(new) }
+        guard case .coordinate(let old) = shown.extra, case .coordinate(let new) = now.extra else { return }
+        if landed != "x", kept.values["x"] == old.first { memory.values["x"] = new.first }
+        // 原点没有极角，那时候 y 是空的；y 里后来存过实数或复数就不动
+        if landed != "y", kept.values["y"] == old.second, kept.complexValues["y"] == nil { memory.values["y"] = new.second }
     }
+    /// 换单位重算到一半不要了：单位照新的，旧答案收到上面去
+    mutating func abandon(_ unit: CalcAngle) { retireAnswer(); angle = unit }
     /// 撤消以后，Ans 跟亮着的答案对上
     mutating func relight() { if let v = now?.value { ans = v } }
     // 更换答案或清空寄存器后，改角度不能再次执行旧的赋值式。未算完的输入原样保留。

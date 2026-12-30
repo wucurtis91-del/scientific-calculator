@@ -108,7 +108,7 @@ import Foundation
         else if picks, let label = menuDigit(action) { _ = shortcut(label) }
         else {                                                           // 菜单开着按 sin：收起菜单，写进算式
             // 正在填一格的时候这几颗只回一句话，话写在算式那一屏，先回去才看得见
-            if editing != nil, [.imaginary,.polar,.key(.flip),.page(.format)].contains(action) { go(.keys) }
+            if editing != nil, [.imaginary,.polar,.dms,.key(.flip),.page(.format)].contains(action) { go(.keys) }
             perform(action)
         }
     }

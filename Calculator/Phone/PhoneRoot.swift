@@ -44,7 +44,7 @@ struct PhonePlan: Equatable {
     init(_ size: CGSize) {
         flat = size.width > size.height * 1.15 || size.height < 560 && size.width >= 480      // iPad 上接近正方的矮窗口竖着排，键会太矮
         if flat {
-            wide = min(size.width - 12, 940); u = min(max(size.height / 370, 0.88), 1.2)
+            wide = min(size.width - 12, 940); u = max(min(size.height / 370, 1.2, wide / 640), 0.7)      // 矮而窄的 iPad 窗口，字号还得看宽度
             strip = 40 * u; gap = 6 * u
             let room = max(size.height - strip - gap - 4, 200)
             slip = min(max(room * 0.27, 72), 130); deck = room - slip

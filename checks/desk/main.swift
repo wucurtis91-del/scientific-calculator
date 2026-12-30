@@ -311,6 +311,7 @@ import Foundation
         try quiet()
         try pad()
         try await deep()
+        try await turning()
         let homes = d.layout.apps.prefix(12)
         for app in homes {
             d.go(.home)
@@ -367,8 +368,19 @@ import Foundation
         try test("后来改过的变量不动",a.d == 10); d.press(.angle)
         restart(); say("Ran#"); d.hear(.enter); let roll = d.output; d.press(.angle); try test("随机数换单位不重抽",d.output == roll); d.press(.angle)
         restart(); say("1+1"); d.hear(.enter); d.receive(CalcValue(CalcRatio(whole:9))); d.hear(.undo); say("+1"); d.hear(.enter); try expect("3")
-        restart(); d.hear(.paste("sum(sin(x)/x,1,9999)")); d.hear(.enter); let turn = Date(); d.press(.angle)
-        try test("长求和换单位不卡住",Date().timeIntervalSince(turn) < 0.1)
+        restart(); d.editExpression(function:.fx); d.press(.variable("x")); d.press(.add); d.hear(.text("Ran#")); d.saveField(); d.go(.keys)
+        d.hear(.paste("f(1)")); d.hear(.enter); let hidden = d.output; d.press(.angle); try test("f 里的随机数也不重抽",hidden != nil && d.output == hidden); d.press(.angle)
+        restart(); d.editExpression(function:.fx); d.hear(.text("sin(x)")); d.saveField(); d.editExpression(function:.gx); d.hear(.text("Ran#")); d.saveField(); d.go(.keys)
+        d.change(.degree); d.hear(.paste("f(30)")); d.hear(.enter); try expect("1/2"); d.press(.angle)
+        try test("没用到的 g 有随机数，f 照样换算",abs((d.c.now?.value.d ?? 0)+0.98803162409) < 1e-9); d.press(.angle)
+        restart(); d.editExpression(function:.fx); d.press(.variable("x")); d.press(.add); d.hear(.text("Ran#")); d.saveField(); d.go(.keys)
+        d.hear(.paste("f(1)")); d.hear(.enter); let first = d.output; d.c.memory.functions[.fx] = [.sign(.variable("x"))]; d.press(.angle)
+        try test("改掉 f 以后换单位也不重抽",first != nil && d.output == first); d.press(.angle)
+        restart(); d.hear(.paste("pol(1-sin(90),1-sin(90))")); d.hear(.enter); try test("原点没有极角",d.c.memory.values["y"] == nil)
+        d.press(.angle); try test("离开原点就有了",abs((d.c.memory.values["y"]?.d ?? 0) - .pi/4) < 1e-9)
+        d.press(.angle); try test("回到原点又没有了",d.c.memory.values["y"] == nil)
+        restart(); d.hear(.paste("pol(3,4)")); d.hear(.enter); d.c.memory.values["y"] = CalcValue(CalcRatio(whole:99)); d.press(.angle)
+        try test("后来改过的 y 不动",d.c.memory.read("y").d == 99 && d.c.memory.read("x").d == 5); d.press(.angle)
         restart(); say("12"); d.press(.angle); let now = d.c.angle; d.hear(.undo)
         try test("撤消不改角度单位",d.c.angle == now && d.c.line.row == [.sign(.digit(1))]); d.press(.angle)
         restart(); say("3="); try expect("3"); say("+4="); try expect("7")
@@ -413,6 +425,33 @@ import Foundation
         // 算到一半不要了，马上停，不接着占着处理器
         restart(); d.hear(.paste("sum(sin(x)*cos(x)*exp(1/x)/ln(x+1),1,9999)")); d.hear(.enter); let begun = Date()
         d.hear(.escape); try test("取消不用等",!d.busy && Date().timeIntervalSince(begun) < 0.3)
+        restart()
+    }
+    /// 长求和亮着的时候换单位：不卡，算完单位和答案都对；半路不要了，单位照新的
+    static func turning() async throws {
+        func sum(_ rad: Bool) -> Double { (1...9999).reduce(0.0) { $0+sin(Double($1)*(rad ? 1 : .pi/180))/Double($1) } }
+        func near(_ x: Double) -> Bool { abs((d.c.now?.value.d ?? .nan)-x) < 1e-6 }
+        restart(); d.change(.degree); d.hear(.paste("sum(sin(x)/x,1,9999)")); d.hear(.enter); try await finish()
+        try test("长求和",near(sum(false)))
+        let start = Date(); d.press(.angle); try test("换单位不卡住",Date().timeIntervalSince(start) < 0.1 && d.busy)
+        try await finish(); try test("换完重算",d.c.rad && near(sum(true)))
+        d.go(.cw(.units)); guard let i = d.currentOptions.firstIndex(where:{ $0.action == .angle(.degree) }) else { throw Problem(description:"没有角度单位") }
+        d.choose(i); try await finish(); try test("在设置里换也重算",!d.c.rad && near(sum(false)))
+        d.press(.angle); d.hear(.text("5")); try test("半路接着写，单位照新的",d.c.rad && !d.busy && d.c.line.row == [.sign(.digit(5))])
+        d.hear(.undo); try await finish(); d.press(.angle); try await finish()
+        let was = d.c.rad; d.press(.angle); d.store(CalcValue(CalcRatio(whole:7)),in:"A"); try await finish()
+        try test("换单位换到一半存的数留得住",a.d == 7 && d.c.rad != was)
+        restart(); d.change(.degree); d.hear(.paste("sum(sin(x)/x,1,9999)")); d.hear(.enter); try await finish(); d.press(.angle); d.hear(.undo); try await finish()
+        try test("换到一半撤消，单位还是新的",d.c.rad && !d.busy)
+        d.change(.degree); try await finish()
+        d.hear(.escape); d.hear(.escape); d.change(.degree); say("1/59"); d.hear(.enter); d.panel.format = .recurring
+        d.hear(.copy); d.hear(.escape); d.hear(.paste(CalcClip.text ?? "")); d.hear(.enter); try test("58 位循环节粘回来",d.output == "1/59")
+        d.go(.form(.solver)); d.panel.form.focus(1); d.keyboardKey("AC"); try test("初值栏里不写等号",!d.writesEquals)
+        d.panel.form.focus(0); try test("方程栏里写等号",d.writesEquals)
+        restart(); d.prefs.comma = true; d.go(.form(.stats)); d.keyboardKey("AC"); d.hear(.paste("0,125\n0,250"))
+        try test("两行逗号小数还是两个数",d.panel.form.values.first == "0.125,0.250")
+        d.prefs.comma = true; d.go(.form(.sheet)); d.keyboardKey("AC"); d.panel.form.focus(0); d.hear(.paste("1,5\r\n2,5"))
+        let cells = d.panel.form.values.filter { !$0.isEmpty }; try test("Windows 表格的换行不多出空行",cells == ["1.5","2.5"])
         restart()
     }
     /// iPad 键盘一直在旁边：菜单开着的时候，不能改到菜单后面那一行

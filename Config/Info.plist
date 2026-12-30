@@ -8,6 +8,8 @@
 	<string>Sci Calculator</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>© 2026 Keao Wu</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>UIAppFonts</key>

@@ -1,0 +1,146 @@
+import Foundation
+
+/// 常数在确认时固定，公式保留引用。复制时按目标格位移，剪切时沿用原地址。
+struct SciSheetTools: Sendable {
+    static let letterRows = [["A","B","C","D","E","$"],["Sum","Mean","Min","Max",":","="],["F","x","y","z","f","g"]]
+
+    enum Selection: Sendable {
+        case reference, fill, constant
+    }
+    struct Clip: Sendable {
+        let source: String, text: String, cut: Bool
+    }
+    var clipboard: Clip?
+    var selection: Selection?
+    var automatic = true, showValues = true
+    var values: [String:CalcValue] = [:]
+    var previewError: String?
+
+    mutating func resetSelection() {
+        clipboard = nil; selection = nil; previewError = nil; values = [:]
+    }
+}
+
+extension SciForm {
+    private var selectedCell: String? {
+        guard tool == .sheet, fields.indices.contains(selected) else { return nil }
+        return fields[selected].id
+    }
+
+    mutating func copyCell(cut: Bool, env: SciEnvironment) throws {
+        guard let cell = selectedCell else { return }
+        let text = (entries[cell] ?? "").trimmingCharacters(in:.whitespaces)
+        guard !text.isEmpty else { throw CalcWoe(say:"请先选择有内容的格子。") }
+        var source = text
+        if !text.hasPrefix("="), let v = try SciSheet(entries,env).values(only:[cell])[cell] {
+            source = v.exactly ?? String(v.d)
+        }
+        sheetTools.selection = nil
+        sheetTools.clipboard = .init(source:cell,text:source,cut:cut)
+    }
+
+    mutating func pasteCell() throws {
+        guard let clip = sheetTools.clipboard, let cell = selectedCell else { return }
+        let (x,y) = try SciSheet.address(clip.source)
+        let (c,r) = try SciSheet.address(cell)
+        var draft = entries
+        if clip.cut {
+            draft[clip.source] = nil
+            draft[cell] = clip.text
+        } else {
+            draft[cell] = try clip.text.hasPrefix("=") ? SciSheet.shift(clip.text,down:r-y,right:c-x,markInvalid:true) : clip.text
+        }
+        // 剪切先移除来源再核算容量。失败时原格、目标格和剪贴板都保持原样。
+        _ = try SciSheet.remainingBytes(draft)
+        entries = draft
+        if clip.cut { sheetTools.clipboard = nil }
+        sheetTools.selection = nil
+        changed(); focus(!clip.cut && r < 45 ? selected+5 : selected)
+    }
+
+    mutating func confirmCell(at index: Int? = nil, env: SciEnvironment) throws {
+        let row = index ?? selected
+        guard tool == .sheet, fields.indices.contains(row), let raw = entries[fields[row].id] else { return }
+        let cell = fields[row].id
+        let text = raw.trimmingCharacters(in:.whitespaces)
+        guard !text.isEmpty else { return }
+        _ = try SciSheet.remainingBytes(entries)
+        guard !text.hasPrefix("=") else { return }
+        if let value = try SciSheet(entries,env).evaluateDependencies(only:[cell])[cell] {
+            let frozen = value.exactly ?? String(value.d)
+            if entries[cell] != frozen { entries[cell] = frozen }
+            if row == selected { focus(selected) }
+        }
+    }
+
+    // 键盘「填充」只延伸到本列的第一处已有内容之前。与菜单填充共用相对引用、
+    // 数值冻结、单格及总容量校验，整批成功后才替换草稿。
+    mutating func fillColumn(env: SciEnvironment) throws {
+        let start = selected, list = fields
+        guard let cell = selectedCell, let raw = entries[cell]?.trimmingCharacters(in:.whitespacesAndNewlines),
+              !raw.isEmpty, start+5 < list.count else {
+            throw CalcWoe(say:"请先选含有内容且下方有空格的单元格。")
+        }
+        var end = start
+        while end+5 < list.count, content(list[end+5]).isEmpty { end += 5 }
+        guard end > start else { throw CalcWoe(say:"下一格已有内容。") }
+        var draft = self
+        draft.sheetTools.selection = raw.hasPrefix("=") ? .fill : .constant
+        try draft.selectCell(end,env:env)
+        draft.focus(start)
+        self = draft
+    }
+
+    mutating func selectCell(_ index: Int, env: SciEnvironment) throws {
+        guard let cell = selectedCell, fields.indices.contains(index) else { return }
+        guard let selection = sheetTools.selection else {
+            if index != selected { try? confirmCell(env:env) }
+            focus(index)
+            return
+        }
+        let target = fields[index].id
+        if selection == .reference {
+            var draft = self
+            if (entries[cell] ?? "").isEmpty { draft.edit("=") }
+            draft.replace = false
+            let previous = draft.entries[cell]?.prefix(draft.offset).last
+            draft.edit(SciSheet.reference(target,after:previous))
+            _ = try SciSheet.remainingBytes(draft.entries)
+            self = draft
+            sheetTools.selection = nil
+            return
+        }
+        let (x,y) = try SciSheet.address(cell)
+        let (endX,endY) = try SciSheet.address(target)
+        guard x <= endX, y <= endY else { throw CalcWoe(say:"终点应在所选格子的右边或下方。") }
+        let source = (entries[cell] ?? "").trimmingCharacters(in:.whitespaces)
+        guard !source.isEmpty else { throw CalcWoe(say:"请先填入要复制的值或公式。") }
+        let expression = source.hasPrefix("=") ? String(source.dropFirst()) : source
+        guard !expression.trimmingCharacters(in:.whitespaces).isEmpty else { throw CalcWoe(say:"请先填入要复制的值或公式。") }
+        // 数值填充先依相对地址展开，再逐格固定常数。不能将整批临时当成公式计费。
+        let formula = selection == .constant ? expression : "=" + expression
+        var draft = entries, filled = [String]()
+        for r in y...endY {
+            for c in x...endX {
+                let id = try SciSheet.label(c,r)
+                draft[id] = try SciSheet.shift(formula,down:r-y,right:c-x)
+                filled.append(id)
+            }
+        }
+        // 先整批求值，再固定各行的值，某项错误不会留下部分填好的数据。
+        let values = try SciSheet(draft,env).values(only:filled)
+        if selection == .constant {
+            for key in filled {
+                if let v = values[key] { draft[key] = v.exactly ?? String(v.d) }
+            }
+        }
+        entries = draft
+        sheetTools.selection = nil
+        changed(); focus(index)
+    }
+
+    mutating func refreshSheet(env: SciEnvironment) throws {
+        let values = try SciSheet(entries,env).values()
+        sheetTools.values = values; sheetTools.previewError = nil
+    }
+}

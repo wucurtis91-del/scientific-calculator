@@ -1,0 +1,142 @@
+import SwiftUI
+
+/// 写着的那一行和答案怎么摆，才整个露在小纸条里：平常一上一下；放不下就两样一起缩，左右摆缩得少的就左右摆。分子给切掉一半，看着就是另一个式子
+@MainActor struct CalcFold {
+    let ink: CalcInk, line: CGFloat, foot: CGFloat, size: CGFloat, beside: Bool      // line、foot：上下摆的时候两样各多高；size：答案多大的字
+    static func tree(_ n: Calculator.Past) -> MathTree {
+        let desk = CalcDesk.now, style = desk.panel.format, prefs = desk.rendering
+        let label = n.rendered(style:style,options:prefs,digits:desk.panel.digits,shift:desk.engShift)
+        let result: MathTree
+        if n.extra == .normal && label == n.value.cwExact && !prefs.io.linear { result = n.value.tree(cw:true) }
+        else if n.extra == .normal && label == n.value.plain && !prefs.io.linear { result = n.value.tree(flat:true) }
+        else if case .fraction(let a,let b,let f) = n.extra, style == .standard && !prefs.io.linear && !n.flat {
+            let ratio = MathTree.frac(.txt(String(a).replacingOccurrences(of:"-",with:"−"),"n"),.txt(String(b),"n"))
+            result = .row([ratio,.txt(f.map { "   F=\($0)" } ?? (n.extra.divisor == nil ? "" : "  ↓"),"n")])
+        } else { result = .txt(label,"n") }
+        return .row([.txt("=   ","n"),result])
+    }
+    init(_ c: Calculator, room: CGFloat, high: CGFloat, u: CGFloat) {
+        let row = c.now?.row ?? c.line.row, a = CalcInk(row, 24 * u), w = a.box.width + 4, h = a.box.height + 2, set = MathTypesetter()
+        var k = min(1, max(0.6, room / w)), far: CGFloat = 1, side = false       // 太长的缩到六成为止，再长就照光标挪着看
+        guard let n = c.now else {
+            let say = c.say.map { 14 * u * 1.3 * (CGFloat($0.count) * 14 * u > room ? 2 : 1) + 4 * u } ?? (c.word.isEmpty ? 0 : 24 * u)
+            k = min(k, (high - say) / h); var i = k > 0.99 ? a : CalcInk(row, 24 * u * k)
+            for _ in 0..<4 where i.box.height + 2 > high - say + 0.5 && k > 0.2 { k *= 0.92 * (high - say) / (i.box.height + 2); i = CalcInk(row, 24 * u * k) }      // 小字有最小字号，缩一成高矮不正好矮一成
+            ink = i; line = max(i.box.height + 2, min(30 * u, high - say)); foot = max(say, min(32 * u, high - line)); size = 25 * u; beside = false; return
+        }
+        let t = Self.tree(n), b = set.box(t, 25 * u, inline: false), bw = b.width + 4, bh = b.height + 2; far = max(0.45, min(1, room / bw))
+        let down = min(1, high / (h * k + bh * far)), across = min(1, (room - 18 * u) / (w + bw), high / max(h, bh))
+        if down < 0.97, across > min(k, far) * down { side = true; k = across; far = across } else { k *= down; far *= down }
+        var i = CalcInk(row, 24 * u * k), z = set.box(t, 25 * u * far, inline: false)
+        func all() -> CGFloat { side ? max(i.box.height, z.height) + 2 : i.box.height + z.height + 4 }
+        for _ in 0..<4 where all() > high + 0.5 && k > 0.2 { let m = 0.96 * high / all(); k *= m; far *= m; i = CalcInk(row, 24 * u * k); z = set.box(t, 25 * u * far, inline: false) }
+        ink = i; size = 25 * u * far; beside = side; line = side ? max(i.box.height, z.height) + 2 : max(i.box.height + 2, min(30 * u, high - z.height - 2)); foot = side ? 0 : max(z.height + 2, min(32 * u, high - i.box.height - 2))
+    }
+}
+/// 写着的那一行、答案，往上滚是前面几行。式子点一下拿下来接着改，答案点一下当一个数用
+struct CalcSlip: View {
+    let wide: CGFloat, high: CGFloat, u: CGFloat
+    var alone = false                                                    // 手机横着矮：只露现在这一行，上面几行往下拉才看得见，不留半行
+    @State private var seat = ScrollPosition(edge: .bottom)
+    @State private var rest = true                                       // 停在最底下
+    @Environment(\.accessibilityReduceMotion) private var still
+    private var desk: CalcDesk { .now }
+    var body: some View {
+        let c = desk.c, room = wide - 28 * u, f = CalcFold(c, room: room, high: high - 8 * u, u: u), full = alone || high - 8 * u - f.line - f.foot < 14 * u      // full：现在这一行自己就占满了，上头不留半行
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(c.past.indices, id: \.self) { i in
+                    CalcOldLine(p:c.past[i],room:room,u:u)
+                        .background(desk.browse == i ? Ink.pen.opacity(0.10) : .clear,in:.rect(cornerRadius:6*u)).id(i)
+                }
+                now(c, f, room).padding(.top, 2 * u).frame(minHeight: full ? high - 6 * u : nil, alignment: .center)
+            }
+            .padding(.horizontal, 14 * u).padding(.vertical, 3 * u).frame(maxWidth: .infinity, minHeight: high, alignment: .bottom)
+        }
+        .scrollPosition($seat).defaultScrollAnchor(.bottom).scrollIndicators(.never).modifier(SoftEnds(tall: (full && rest ? 4 : 14) * u))
+        .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height - $0.containerSize.height - $0.contentOffset.y < 2 } action: { rest = $1 }
+        .frame(height: high).background { RoundedRectangle(cornerRadius: 14 * u, style: .continuous).fill(Ink.sheet) }.clipShape(RoundedRectangle(cornerRadius: 14 * u, style: .continuous))
+        .onChange(of: c.line) { seat.scrollTo(edge: .bottom) }.onChange(of: c.now) { seat.scrollTo(edge: .bottom) }
+        .onChange(of: desk.browse) { _,i in
+            if let i { seat.scrollTo(id:i,anchor:.center) } else { seat.scrollTo(edge:.bottom) }
+        }
+    }
+    @ViewBuilder private func now(_ c: Calculator, _ f: CalcFold, _ room: CGFloat) -> some View {
+        let row = c.now?.row ?? c.line.row, spot = c.now == nil ? c.line.spot : nil
+        if f.beside {
+            HStack(spacing: 0) { CalcNowLine(ink: f.ink, row: row, spot: spot, room: f.ink.box.width + 7, high: f.line, u: u); Spacer(minLength: 0); answer(c, f) }.frame(maxWidth: .infinity)
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                CalcNowLine(ink: f.ink, row: row, spot: spot, room: room, high: f.line, u: u)
+                ZStack(alignment: .trailing) {
+                    if let s = c.say { Text(desk.tr(s)).font(Ink.font(14 * u)).foregroundStyle(Ink.black).lineLimit(2).minimumScaleFactor(0.8).frame(maxWidth: .infinity, alignment: .leading) }
+                    else if c.now != nil { answer(c, f) }
+                    else if !c.word.isEmpty { Text(c.word).font(Ink.font(15 * u, Ink.exam)).foregroundStyle(Ink.grey).frame(maxWidth: .infinity, alignment: .leading) }      // 外接键盘敲了一半的 si，也显示出来
+                }
+                .frame(maxWidth: .infinity, minHeight: f.foot, maxHeight: f.foot, alignment: .trailing)
+                .animation(still ? nil : Moves.fade(0.11),value:desk.output)
+            }
+        }
+    }
+    @ViewBuilder private func answer(_ c: Calculator, _ f: CalcFold) -> some View {
+        if let n = c.now {
+            MathLine(tree:CalcFold.tree(n),size:f.size).fixedSize()
+                .accessibilityLabel(desk.tr("等于")+" "+(desk.output ?? n.value.plain)).accessibilityIdentifier("答案")
+                .id(desk.output).transition(still ? .opacity : .opacity.combined(with:.offset(y:4*u)))
+                .contextMenu {
+                    if let text = desk.output { Button(desk.tr("复制结果")) { CalcClip.copy(text) } }
+                    ForEach(CalcMemory.names,id:\.self) { name in
+                        Button(desk.tr("存入")+" "+name) { desk.store(n.value,in:name) }
+                    }
+                }
+        }
+    }
+}
+/// 上面算过的一行
+struct CalcOldLine: View {
+    let p: Calculator.Past, room: CGFloat, u: CGFloat
+    var body: some View {
+        let desk = CalcDesk.now
+        let value = p.rendered(style:desk.panel.preferred,options:desk.prefs,digits:desk.panel.digits,shift:0)
+        let tree: MathTree = p.extra == .normal && !desk.prefs.io.linear && value == p.value.exactly ? p.value.tree() : .txt(value,"n")
+        HStack(alignment: .center, spacing: 10 * u) {
+            Button { CalcDesk.now.recall(p) } label: { InkFit(row: p.row, size: 16 * u, room: room * 0.56).frame(maxWidth: .infinity, minHeight: 34 * u, alignment: .leading).contentShape(.rect) }
+                .accessibilityLabel("↺ "+desk.tr(p.row.spoken)).accessibilityHint(desk.tr("拿下来接着改"))
+            Button { CalcDesk.now.take(p.value) } label: { MathFit(tree: .row([.txt("=", "n"), .txt(" ", "o"), tree]), size: 16 * u, room: room * 0.4, most: 60 * u).frame(minHeight: 34 * u).contentShape(.rect) }
+                .accessibilityLabel("= "+value).accessibilityHint(desk.tr("当一个数放进现在这一行"))
+        }
+        .buttonStyle(.plain).foregroundStyle(Ink.grey).firstClick()
+    }
+}
+/// 正在写的那一行，多大由 Fold 定。写长了缩到六成还放不下，就让光标那一截露着，藏着字的那一头淡掉。点哪里光标去哪里
+struct CalcNowLine: View {
+    let ink: CalcInk, row: CalcRow, spot: CalcSpot?, room: CGFloat, high: CGFloat, u: CGFloat
+    @State private var pan = CWScroll()
+    @Environment(\.accessibilityReduceMotion) private var still
+    var body: some View {
+        let stop = spot.flatMap { s in ink.stops.first { $0.spot == s } }, over = max(0, ink.box.width + 6 - room), push = pan.follow(stop?.at.x,width:room,overflow:over)
+        ZStack(alignment: .topLeading) {
+            Drawn(box: ink.box, id: row)
+            if let stop {
+                CalcCaret(high:stop.s * 0.98)
+                    .offset(x:stop.at.x+0.1,y:ink.box.up+1-stop.at.y-stop.s*0.76)
+                    .animation(still || CalcDesk.now.c.say != nil ? nil : Moves.fade(0.09),value:stop.at.x)
+                    .id(stop.spot.path)
+            }
+        }
+        .offset(x:-push).animation(still || CalcDesk.now.c.say != nil ? nil : Moves.fade(0.12),value:push)
+        .frame(width:room,height:high,alignment:.leading)
+        .mask { HStack(spacing: 0) { LinearGradient(colors: [.black.opacity(push > 1 ? 0 : 1), .black], startPoint: .leading, endPoint: .trailing).frame(width: 16 * u); Color.black; LinearGradient(colors: [.black, .black.opacity(over - push > 1 ? 0 : 1)], startPoint: .leading, endPoint: .trailing).frame(width: 16 * u) }.padding(.horizontal, -2).padding(.vertical, -6) }
+        .contentShape(.rect)
+        .onTapGesture(coordinateSpace: .local) { p in let off = (high - ink.box.height - 2) / 2; if let s = ink.near(CGPoint(x: p.x + push - 1, y: ink.box.up + 1 - (p.y - off))) { CalcDesk.now.place(s) } }
+        .contextMenu { Button(CalcDesk.now.tr("粘贴")) { if let s = CalcClip.text { CalcDesk.now.paste(s) } } }
+        .accessibilityElement(children: .ignore).accessibilityLabel(CalcDesk.now.tr(row.isEmpty ? "还没写" : row.spoken)).accessibilityIdentifier("算式")
+    }
+}
+/// 光标。不闪
+struct CalcCaret: View {
+    let high: CGFloat
+    var body: some View {
+        Capsule().fill(Ink.pen).frame(width: 1.8, height: high).allowsHitTesting(false).accessibilityHidden(true)
+    }
+}

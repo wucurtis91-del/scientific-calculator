@@ -1,0 +1,222 @@
+import SwiftUI
+
+/// 一行式子排成纸上的样子：分数上下叠，根号盖住，次方在右上角。光标能停的每一处在哪，排完空画一遍就都知道了
+@MainActor struct CalcInk {
+    struct Stop { let spot: CalcSpot, at: CGPoint, s: CGFloat }          // at：基线上的一点，y 向上；s：这里的字多大，光标照它长短
+    private final class Log { var on = true, got: [Stop] = [] }
+    let box: MathBox, stops: [Stop]
+    private static let set = MathTypesetter()
+    init(_ r: CalcRow, _ s: CGFloat) {
+        let prefs = CalcDesk.now.prefs
+        let size = prefs.io.linear && prefs.small ? s * 0.78 : s
+        let log = Log(), b = Self.line(r, [], size, log)
+        box = MathBox(width: b.width, up: max(b.up, size * 0.78), down: max(b.down, size * 0.24), draw: b.draw)
+        if let c = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0) { b.draw(c, .zero) }
+        log.on = false; stops = log.got
+    }
+    /// 离他点的地方最近的一处。竖着差得远的不算近：点分母不许跳到分子去
+    func near(_ p: CGPoint) -> CalcSpot? {
+        func far(_ s: Stop) -> CGFloat { abs(s.at.x - p.x) + 2.4 * max(0, p.y - s.at.y - s.s * 0.74, s.at.y - s.s * 0.2 - p.y) }
+        return stops.min { far($0) < far($1) }?.spot
+    }
+    private static func line(_ r: CalcRow, _ path: [CalcSpot.Step], _ s: CGFloat, _ log: Log) -> MathBox {
+        func stop(_ i: Int) -> MathBox { MathBox(draw: { _, o in if log.on { log.got.append(Stop(spot: CalcSpot(path: path, at: i), at: o, s: s)) } }) }
+        func into(_ i: Int, _ slot: Int, _ k: CGFloat) -> MathBox { line(r[i].slots[slot], path + [.init(i: i, slot: slot)], k, log) }
+        func bare(_ i: Int) -> Bool { i == 0 || r[i - 1].op || r[i - 1].is(.open) }                                  // 前面没有数：加减号是正负号，贴着后面写
+        guard !r.isEmpty else { return path.isEmpty ? stop(0) : hollow(s, stop(0)) }
+        let small = MathTypesetter.small(s)
+        var open: [(xs: [MathBox], tall: Bool)] = [([], false)]                                                      // 左括号开到第几层，每一层先攒着，等右括号来了一起包
+        func add(_ b: MathBox, tall: Bool = false) { open[open.count - 1].xs.append(b); if tall { open[open.count - 1].tall = true } }
+        for i in r.indices {
+            add(stop(i))
+            func fieldList(_ f: CalcCall,_ fields: [CalcRow]) -> MathBox {
+                var items = [set.text(f.name+"(","n",s)]
+                for n in fields.indices {
+                    if n > 0 { items.append(set.text(", ","n",s)) }
+                    items.append(into(i,n,s))
+                }
+                items.append(set.text(")","n",s))
+                return .row(items)
+            }
+            if CalcDesk.now.prefs.io.linear {
+                func token(_ t: String) -> MathBox { set.text(t,"n",s) }
+                switch r[i] {
+                case .sign(let g): add(sign(g,bare(i),s))
+                case .kept(let v): add(token("("+v.label+")"))
+                case .up: add(.row([token("^("),into(i,0,s),token(")")]))
+                case .frac: add(.row([token("("),into(i,0,s),token(")/("),into(i,1,s),token(")")]))
+                case .nroot: add(.row([token("root("),into(i,0,s),token(","),into(i,1,s),token(")")]))
+                case .root: add(.row([token("√("),into(i,0,s),token(")")]))
+                case .template(let f,let fields): add(fieldList(f,fields))
+                case .call(let f,_):
+                    let name = f == .exponent ? "E" : f == .ten ? "10^" : f == .exp ? "e^" : f.name
+                    add(.row([token(name+"("),into(i,0,s),token(")")]))
+                }
+                continue
+            }
+            switch r[i] {
+            case .sign(.open): open.append(([], false))
+            case .sign(.close):
+                if open.count > 1 { let a = open.removeLast(); add(set.fence(.row(a.xs), "(", ")", s, stretch: a.tall), tall: a.tall) } else { add(set.glyphs(")", s)) }
+            case .sign(let g): add(sign(g, bare(i), s))
+            case .up:
+                let n = open.count - 1, held = !bare(i) && open[n].xs.count > 1; let base = held ? Array(open[n].xs.suffix(2)) : [hollow(s, MathBox()), open[n].xs.last ?? MathBox()]
+                open[n].xs.removeLast(held ? 2 : 1); add(set.raise(.row(base), into(i, 0, small), s))
+            case .frac: let k = max(s * 0.88, min(s, 11)); add(set.fraction(into(i, 0, k), into(i, 1, k), s), tall: true)
+            case .root: add(set.root(into(i, 0, s), 2, s), tall: high(r[i].slots[0]))
+            case .nroot:
+                let a = set.root(into(i, 1, s), 2, s), k = into(i, 0, max(s * 0.6, min(s, 9))), push = max(0, k.width - s * 0.26), y = (a.up + a.down) * 0.6 - a.down
+                add(MathBox(width: a.width + push, up: max(a.up, y + k.up), down: a.down, draw: { c, o in k.draw(c, CGPoint(x: o.x, y: o.y + y)); a.draw(c, CGPoint(x: o.x + push, y: o.y)) }), tall: high(r[i].slots[1]))
+            case .template(.diff,let parts) where parts.count == 2:
+                let d = set.fraction(set.text("d","v",small),set.text("dx","v",small),s)
+                let body = set.fence(into(i,0,s),"(",")",s,stretch:high(parts[0]))
+                let point = MathBox.row([set.text("x=","v",small),into(i,1,small)])
+                add(.row([d,body,set.lower(set.text("|","n",s*1.14),point,s)]),tall:true)
+            case .template(let f,let parts) where f.analysisFields == 3 && parts.count == 3:
+                let integral = f == .integral
+                let symbol = set.text(integral ? "∫" : f == .sigma ? "∑" : "∏","o",s*1.2)
+                let prefix = integral ? MathBox() : set.text("x=","v",small)
+                let low = MathBox.row([prefix,into(i,1,small)]), top = into(i,2,small)
+                let w = max(symbol.width,low.width,top.width)
+                let down = -symbol.down-low.up-s*0.05, up = symbol.up+top.down+s*0.05
+                let limits = MathBox(width:w,up:top.up+up,down:low.down-down,draw:{ c,o in
+                    symbol.draw(c,CGPoint(x:o.x+(w-symbol.width)/2,y:o.y))
+                    top.draw(c,CGPoint(x:o.x+(w-top.width)/2,y:o.y+up))
+                    low.draw(c,CGPoint(x:o.x+(w-low.width)/2,y:o.y+down))
+                })
+                let body = set.fence(into(i,0,s),"(",")",s,stretch:high(parts[0]))
+                let dx = integral ? set.text(" dx","v",s) : MathBox()
+                add(.row([limits,.gap(s*0.1),body,dx]),tall:true)
+            case .template(.mixed,let parts) where parts.count == 3:
+                let k = max(s * 0.84,min(s,11))
+                let frac = set.fraction(into(i,1,k),into(i,2,k),s)
+                add(.row([into(i,0,s),.gap(s*0.09),frac]),tall:true)
+            case .template(.log,let parts) where parts.count == 2:
+                let base = set.lower(set.text("log","n",s),into(i,0,small),s)
+                let tall = high(parts[1])
+                add(.row([base,set.fence(into(i,1,s),"(",")",s,stretch:tall)]),tall:tall)
+            case .template(.repeatPart,let parts) where parts.count == 2:
+                let cycle = into(i,1,s)
+                let bar = MathBox(width:cycle.width,up:cycle.up + 0.14*s,down:cycle.down,draw:{ c,o in
+                    cycle.draw(c,o)
+                    c.saveGState()
+                    c.setLineWidth(max(0.7,0.045*s))
+                    let y = o.y + cycle.up + 0.06*s
+                    c.move(to:CGPoint(x:o.x,y:y)); c.addLine(to:CGPoint(x:o.x+cycle.width,y:y))
+                    c.strokePath(); c.restoreGState()
+                })
+                let dot = parts[0].contains(.sign(.dot)) ? "" : "."
+                add(.row([into(i,0,s),set.text(dot,"n",s),bar]))
+            case .template(let f,let parts): add(fieldList(f,parts),tall:parts.contains(where:high))
+            case .call(.exponent, _): add(set.raise(set.text("×10", "n", s), into(i, 0, small), s))
+            case .call(.ten, _): add(set.raise(set.text("10", "n", s), into(i, 0, small), s))
+            case .call(.exp, _): add(set.raise(set.text("e", "v", s), into(i, 0, small), s))
+            case .call(let f, let a):
+                let word = set.text(f.word, "n", s), name = f.arc ? set.raise(word, set.text("−1", "n", small), s) : word
+                add(.row([.gap(bare(i) ? 0 : s * 0.14), name, set.fence(into(i, 0, s), "(", ")", s, stretch: high(a))]), tall: high(a))
+            case .kept(let v): let t = v.tree(), b = set.box(t, s, inline: false), tall = MathTypesetter.tall(t); add(wrapped(r, i) ? set.fence(b, "(", ")", s, stretch: tall) : b, tall: tall)
+            }
+        }
+        add(stop(r.count))
+        while open.count > 1 { let a = open.removeLast(); add(.row([set.glyphs("(", s)] + a.xs), tall: a.tall) }     // 还没写右括号：左括号先照平常大小放着
+        return .row(open[0].xs)
+    }
+    private static func sign(_ g: CalcSign, _ bare: Bool, _ s: CGFloat) -> MathBox {
+        switch g {
+        case .digit(let n): set.text(String(n), "n", s)
+        case .dot: set.text(".", "n", s)
+        case .add: set.text(bare ? "+" : " + ", "o", s)
+        case .sub, .minus: set.text(bare ? "−" : " − ", "o", s)
+        case .mul: set.text(" × ", "o", s)
+        case .div: set.text(" ÷ ", "o", s)
+        case .pi: set.text("π", "n", s)
+        case .e: set.text("e", "v", s)
+        case .ans: set.text("Ans", "n", s)
+        case .variable(let name): set.text(name, "v", s)
+        case .factorial: set.text("!", "n", s)
+        case .percent: set.text("%", "n", s)
+        case .nPr: set.text(" P ", "n", s)
+        case .nCr: set.text(" C ", "n", s)
+        case .comma: set.text(", ", "n", s)
+        case .cw(let mark): set.text(mark.text, "n", s)
+        case .open: set.glyphs("(", s)
+        case .close: set.glyphs(")", s)
+        }
+    }
+    private static func high(_ r: CalcRow) -> Bool { r.contains { if case .frac = $0 { true } else if case .template(let f,_) = $0, f == .mixed || f.analysisFields != nil { true } else if case .kept(let v) = $0 { MathTypesetter.tall(v.tree()) } else { $0.slots.contains(where: high) } } }
+    /// 拿下来的一个数要不要包上括号：紧挨着别的数、自己带负号、后面还有次方的，不包就看成另一个式子
+    private static func wrapped(_ r: CalcRow, _ i: Int) -> Bool {
+        guard case .kept(let v) = r[i] else { return false }
+        func near(_ a: CalcAtom?) -> Bool { switch a { case .sign(.digit), .sign(.dot), .kept: true; default: false } }
+        let raised = if i + 1 < r.count, case .up = r[i + 1] { true } else { false }
+        return near(i > 0 ? r[i - 1] : nil) || near(i + 1 < r.count ? r[i + 1] : nil) || (raised || r.count > 1) && !v.single
+    }
+    /// 还空着的一格：一圈细框，光标停在里头
+    private static func hollow(_ s: CGFloat, _ stop: MathBox) -> MathBox {
+        let w = s * 0.54, h = s * 0.7
+        return .row([.gap(s * 0.05), MathBox(width: w, up: h, down: s * 0.06, draw: { c, o in
+            c.saveGState(); c.setAlpha(0.45); c.setLineWidth(max(0.8, s * 0.045)); c.addPath(CGPath(roundedRect: CGRect(x: o.x + 0.5, y: o.y - s * 0.05, width: w - 1, height: h), cornerWidth: s * 0.1, cornerHeight: s * 0.1, transform: nil)); c.strokePath(); c.restoreGState()
+            stop.draw(c, CGPoint(x: o.x + w / 2, y: o.y))
+        }), .gap(s * 0.05)])
+    }
+}
+extension CalcCall {
+    fileprivate var arc: Bool { [.asin, .acos, .atan].contains(self) }
+    fileprivate var word: String { switch self { case .asin: "sin"; case .acos: "cos"; case .atan: "tan"; default: rawValue } }
+}
+extension CalcValue {
+    /// 摆成式子。flat：只要小数
+    func tree(flat: Bool = false, cw: Bool = false) -> MathTree {
+        func n(_ v: Int128) -> MathTree { .txt(String(v.magnitude), "n") }
+        let minus = MathTree.txt("−", "o")
+        if cw && !flat, let pair = cwSurds {
+            func term(_ t: CWSurds.Term) -> MathTree {
+                let root = MathTree.root(2,.txt(String(t.root),"n"))
+                let top = t.coefficient.isEmpty ? root : MathTree.row([n(t.numerator),root])
+                return t.denominator == 1 ? top : .frac(top,n(t.denominator))
+            }
+            let sign = MathTree.txt(pair.second.numerator < 0 ? " − " : " + ","o")
+            let top = MathTree.row((pair.first.numerator < 0 ? [minus] : []) + [term(pair.first),sign,term(pair.second)])
+            return pair.denominator == 1 ? top : .frac(top,n(pair.denominator))
+        }
+        guard !flat, let s = shape else {
+            let (t, p) = decimal, body = MathTree.txt(t.filter { $0 != "−" }, "n"), ten: [MathTree] = p.map { [.txt(" × ", "o"), .sup(.txt("10", "n"), .txt($0 < 0 ? "−\(-$0)" : "\($0)", "n"))] } ?? []
+            return .row((t.hasPrefix("−") ? [minus] : []) + [body] + ten)
+        }
+        let tail: [MathTree] = s.pi ? [.txt("π", "n")] : s.n > 1 ? [.root(2, .txt("\(s.n)", "n"))] : [], b = s.b == 0 ? [] : (s.b.magnitude == 1 && !tail.isEmpty ? [] : [n(s.b)]) + tail
+        let two = s.a != 0 && s.b != 0, top: [MathTree] = two ? (s.a < 0 ? [minus] : []) + [n(s.a), .txt(s.b < 0 ? " − " : " + ", "o")] + b : s.a != 0 || b.isEmpty ? [n(s.a)] : b
+        let body: MathTree = s.d == 1 ? .row(top) : .frac(.row(top), n(s.d)); return !two && (s.a < 0 || s.b < 0) ? .row([minus, body]) : body
+    }
+    /// 单单一个数：没有负号，没有加减，没有乘十的几次方。放进式子里不用括号
+    fileprivate var single: Bool { if let s = shape { s.d == 1 && (s.a == 0 || s.b == 0) && s.a >= 0 && s.b >= 0 && s.n == 1 } else { d >= 0 && decimal.power == nil } }
+}
+extension CalcRow {
+    /// 念给旁白听
+    var spoken: String {
+        map { a in
+            switch a {
+            case .sign(let g): switch g { case .digit(let n): "\(n)"; case .dot: "点"; case .minus: " 负 "; case .add: " 加 "; case .sub: " 减 "; case .mul: " 乘 "; case .div: " 除以 "; case .open: " 左括号 "; case .close: " 右括号 "; case .pi: " 派 "; case .e: " e "; case .ans: " 上一次的结果 "
+            case .variable(let name): " 变量 \(name) "; case .factorial: " 阶乘 "; case .percent: " 百分号 "; case .nPr: " 排列 "; case .nCr: " 组合 "; case .comma: " 逗号 "; case .cw(let mark): " " + mark.text + " " }
+            case .frac(let x, let y): " 分数，分子 \(x.heard)，分母 \(y.heard)，"
+            case .up(let k): k == [.sign(.digit(2))] ? " 的平方 " : " 的 \(k.heard) 次方 "
+            case .root(let x): " 根号下 \(x.heard)，"
+            case .nroot(let k, let x): " \(x.heard) 开 \(k.heard) 次方，"
+            case .template(let f,let fields): " \(f.name) \(fields.map(\.heard).joined(separator:", "))，"
+            case .call(let f, let x): " \(f.name) \(x.heard)，"
+            case .kept(let v): " \(v.plain) "
+            }
+        }.joined().replacing(#/\s+/#, with: " ").trimmingCharacters(in: .whitespaces)
+    }
+    private var heard: String { isEmpty ? "空着" : spoken }
+}
+
+/// 只看不改的一行，放不下就缩，最小四成
+struct InkFit: View {
+    let row: CalcRow, size: CGFloat, room: CGFloat
+    var alignment: Alignment = .leading
+    var body: some View { let a = CalcInk(row, size), k = max(0.4, min(1, room / max(a.box.width + 2, 1))), b = k > 0.99 ? a : CalcInk(row, size * k); Drawn(box: b.box, id: row).frame(maxWidth: room, alignment: alignment).clipped() }
+}
+struct MathFit: View {
+    let tree: MathTree, size: CGFloat, room: CGFloat, most: CGFloat
+    var body: some View { let b = MathTypesetter().box(tree, size, inline: false), k = max(0.45, min(1, room / max(b.width + 2, 1), most / max(b.height + 2, 1))); MathLine(tree: tree, size: size * k) }
+}

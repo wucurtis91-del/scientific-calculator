@@ -8,7 +8,7 @@ struct PhoneRoot: View {
         GeometryReader { g in
             let p = PhonePlan(g.size)
             VStack(spacing: 0) {
-                SciStrip(desk: desk, u: p.u).frame(width: p.wide, height: p.strip)
+                SciStrip(desk: desk, u: p.u).containerCornerOffset(.leading, sizeToFit: true).frame(width: p.wide, height: p.strip)
                 if desk.panel.page == .keys { main(p) } else {
                     SciSurface(desk: desk, wide: p.wide, high: p.rest, key: p.key, u: p.u, flat: p.flat)
                 }

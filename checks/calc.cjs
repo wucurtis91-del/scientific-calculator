@@ -367,7 +367,7 @@ const BREAK = [                                                            // �
 ];
 module.exports = { HAND, random, judge };
 if (require.main === module) (async () => {
-  const args = process.argv.slice(2), src = [engine, ...['SciNumbers.swift','CWNumbers.swift','CWProgram.swift','SciAnalysis.swift','CWQuadrature.swift','SciCatalog.swift'].map(file => path.join(app,'Core/Science',file))].map(f=>fs.readFileSync(f,'utf8')).join('\n'), seed = args.includes('--seed') ? +args[args.indexOf('--seed') + 1] : 1;
+  const args = process.argv.slice(2), src = [engine, path.join(app,'Core/CalcRoom.swift'), ...['SciNumbers.swift','CWNumbers.swift','CWProgram.swift','SciAnalysis.swift','CWQuadrature.swift','SciCatalog.swift'].map(file => path.join(app,'Core/Science',file))].map(f=>fs.readFileSync(f,'utf8')).join('\n'), seed = args.includes('--seed') ? +args[args.indexOf('--seed') + 1] : 1;
   if (args[0] && !args[0].startsWith('--')) { const m = args[0].match(/^([TPK] )?([DR]) (.*)$/s); console.log(ask(built(src), [`${(m[1] || 'T')[0]}\t${m[2]}\t${m[3]}`]).out[0].join('　')); return; }
   if (args.includes('--break')) {
     const list = BREAK, missing = list.filter(b => !src.includes(b[0])); t('要改坏的几句都还在', !missing.length, missing.map(b => b[2] + '：' + b[0]));

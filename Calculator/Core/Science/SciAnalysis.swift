@@ -77,7 +77,7 @@ struct SciEnvironment: Sendable {
         let stalled = CalcWoe(say:"未找到实根，请换一个初值或检查方程。")
         var x = guess, y = try residual(guess)
         for _ in 0..<SciSolverPause.limit {
-            try Task.checkCancellation()
+            try CalcRoom.check()
             if y == 0 { return x }
             let h = 5e-6 * max(1,abs(x))
             let plus = try? residual(x+h), minus = try? residual(x-h)
@@ -116,7 +116,7 @@ struct SciFunction: Sendable {
               lo <= hi, hi-lo < 10_000 else { throw CalcWoe(say:"上下限要取整数，从小到大，最多 10,000 项。") }
         var s = CalcValue(product ? .one : .zero)
         for x in Int(lo)...Int(hi) {
-            try Task.checkCancellation()
+            try CalcRoom.check()
             let f = try value(Double(x))
             s = try product ? s.times(f) : s.plus(f)
         }

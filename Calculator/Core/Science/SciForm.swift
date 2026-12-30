@@ -106,7 +106,11 @@ struct SciForm: Sendable {
         let n = fields.count
         if n > 0 { focus((selected + by + n)%n) }
     }
-    mutating func edit(_ key: String) {
+    /// 按一颗键。AC、⌫、◀、▶ 是命令，别的照字写进去
+    mutating func edit(_ key: String) { write(key,command:key) }
+    /// 写进一段现成的字。A × C 写成字正好是 AC，不能当成清空
+    mutating func insert(_ text: String) { write(text,command:"") }
+    private mutating func write(_ words: String, command key: String) {
         let list = fields
         guard list.indices.contains(selected) else { return }
         let f = list[selected]
@@ -123,7 +127,7 @@ struct SciForm: Sendable {
         case "AC": text = []; offset = 0
         default:
             if replace { text = []; offset = 0 }
-            let add = Array(key.prefix(max(0,4096-text.count)))
+            let add = Array(words.prefix(max(0,4096-text.count)))
             text.insert(contentsOf:add,at:offset); offset += add.count
         }
         replace = false

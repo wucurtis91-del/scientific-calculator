@@ -42,7 +42,7 @@ struct PhonePlan: Equatable {
     let key: CGFloat                                                     // 填表那几屏一颗键多高
     var rest: CGFloat { slip + gap + deck }
     init(_ size: CGSize) {
-        flat = size.width > size.height * 1.15
+        flat = size.width > size.height * 1.15 || size.height < 560 && size.width >= 480      // iPad 上接近正方的矮窗口竖着排，键会太矮
         if flat {
             wide = min(size.width - 12, 940); u = min(max(size.height / 370, 0.88), 1.2)
             strip = 40 * u; gap = 6 * u
@@ -52,7 +52,7 @@ struct PhonePlan: Equatable {
         } else {
             wide = min(size.width - (size.width < 380 ? 12 : 16), 560); u = min(max(wide / 335, 0.88), 1.25)
             strip = 44 * min(u, 1.15); gap = 8 * u
-            let room = max(size.height - strip - gap - 4, 360)
+            let room = max(size.height - strip - gap - 4, 300)
             let least = min(max(room * 0.21, 80), 120) * u               // 侧拉的窗口能拖得很矮，显示屏让一点高度给键
             deck = min(max(room - 270 * u, wide * 1.25), room - least); slip = room - deck
             ink = min(max(slip / 150, 1), 1.4) * min(u, 1.15); key = min(deck / 8.2, 60 * u)

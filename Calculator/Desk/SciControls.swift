@@ -38,9 +38,14 @@ import SwiftUI
         stop(); tapped(); menuDirection = -1; panel.back(); stored = ""
     }
     func change(_ unit: CalcAngle) {
-        stop(); tapped(); c.setAngle(unit)
+        guard editing == nil else { return }                             // 借用按键填一格的时候，单位跟着原来那台
+        stop(); tapped()
+        if c.now != nil && c.needsAnalysis { evaluate { $0.setAngle(unit) }; return }
+        c.setAngle(unit); keepAngle()
+    }
+    func keepAngle() {
         CalcDesk.defaults?.set(c.rad,forKey:"calc.rad")
-        CalcDesk.defaults?.set(unit == .gradian,forKey:"calc.grad")
+        CalcDesk.defaults?.set(c.angle == .gradian,forKey:"calc.grad")
     }
     func chooseDisplay(_ style: SciFormat, permanent: Bool) {
         if c.now?.flat == true { c.press(.flip) }
@@ -61,9 +66,11 @@ import SwiftUI
     }
     func undoKey() {
         if let prior = undo {
-            let saved = c.memory
+            let saved = c.memory, unit = c.angle
             undo = c; c = prior; c.memory = saved
-            panel.basic(); freshLine(); applySettings(); change(c.angle)
+            panel.basic(); freshLine(); applySettings()
+            stop(); tapped(); c.relight()
+            if c.angle != unit { c.setAngle(unit) }                      // 撤消的是算式，角度单位照现在的。单位没变就不重算：A+1→A 再算一遍，A 就多加一次
         } else if c.canUndo { c.undo(); panel.basic() }
         else { panel.error = "没有可撤消的输入。" }
     }
@@ -133,7 +140,7 @@ import SwiftUI
         let job = generation, form = panel.form, history = panel.history
         let env = SciEnvironment(angle:c.angle,memory:c.memory,ans:c.ans)
         panel.error = nil; busy = true
-        let task = Task.detached(priority:.userInitiated) { try form.run(in:env,history:history,continuing:pause) }
+        let task = Task.detached(priority:.userInitiated) { try CalcRoom.deep { try form.run(in:env,history:history,continuing:pause) } }
         operation = task
         Task {
             let result = await task.result
@@ -154,10 +161,15 @@ import SwiftUI
         if panel.preferred == .standard && !prefs.io.decimal && !prefs.symbols && !prefs.mixed { return prefs.tokens(entry.text) }
         return Calculator.Past(row:[],value:v).rendered(style:panel.preferred,options:prefs,digits:panel.digits)
     }
-    func copyReport() {
-        let text = ([panel.report.header.map(tr)] + panel.report.rows.map { $0.map(shown) }).filter { !$0.isEmpty }
+    var reportText: String {
+        ([panel.report.header.map(tr)] + panel.report.rows.map { $0.map(shown) }).filter { !$0.isEmpty }
             .map { $0.joined(separator:"\t") }.joined(separator:"\n")
-        CalcClip.copy(text)
+    }
+    func copyReport() { CalcClip.copy(reportText) }
+    /// 小数点设成逗号时，复制出去的 0,125 粘回来还是 0.125。只认整段就是一个数的
+    func plain(_ text: String) -> String {
+        guard prefs.comma, text.range(of:#"^\s*[−-]?[0-9][0-9\s]*,[0-9]+(\([0-9]+\))?(\s*×\s*10[⁻⁰¹²³⁴-⁹]+)?\s*$"#,options:.regularExpression) != nil else { return text }
+        return text.filter { !$0.isWhitespace }.replacingOccurrences(of:",",with:".")
     }
     func pasteFields(_ text: String) {
         stop(); panel.error = nil; stored = ""
@@ -171,7 +183,7 @@ import SwiftUI
             let start = panel.form.selected
             for j in 0..<width {
                 panel.form.focus(start+j)
-                panel.form.edit(rows.map { $0[j] }.joined(separator:","))
+                panel.form.insert(rows.map { plain($0[j]) }.joined(separator:","))
             }
         } else if rows.count > 1 || (rows.first?.count ?? 0) > 1 {
             let cols = panel.form.layout.groups.first?.columns ?? 1
@@ -180,8 +192,8 @@ import SwiftUI
                 panel.error = "数据超出当前表格。"; return
             }
             for (i,row) in rows.enumerated() { for (j,value) in row.enumerated() {
-                panel.form.focus(start+i*cols+j); panel.form.edit(value)
+                panel.form.focus(start+i*cols+j); panel.form.insert(plain(value))
             }}
-        } else { panel.form.edit(text.trimmingCharacters(in:.whitespacesAndNewlines)) }
+        } else { panel.form.insert(plain(text.trimmingCharacters(in:.whitespacesAndNewlines))) }
     }
 }

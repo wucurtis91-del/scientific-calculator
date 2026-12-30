@@ -33,7 +33,7 @@ extension SciForm {
         let stats = try SciStats(xs,frequencies:weights)
         let ys = try paired ? list(entries["line1"] ?? "") : []
         if paired && ys.count != xs.count { throw CalcWoe(say:"x 和 y 的个数应相同。") }
-        // 第 81–84 页，回归计算式可同时调用同一批数据的求和、均值和回归系数。
+        // 回归计算式可同时调用同一批数据的求和、均值和回归系数。
         func summary() throws -> SciReport {
             var out = SciReport()
             try out.scalar("n",Double(stats.n))

@@ -13,7 +13,7 @@ if (process.env.CODEX_SANDBOX === 'seatbelt') {
   option('-in-process-plugin-server-path', 'libSwiftInProcPluginServer.dylib');
   for (const m of ['SwiftUI', 'Observation']) option('-load-plugin-library', 'plugins/lib' + m + 'Macros.dylib');
 }
-args.push('-target', 'arm64-apple-macos26.0');
+args.push('-target', (process.arch === 'x64' ? 'x86_64' : 'arm64') + '-apple-macos26.0');
 /* 编出来跑一遍，跑完临时文件都删掉 */
 function run(files, { flags = [], argv = [], env = {} } = {}) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'calculator-check-'));

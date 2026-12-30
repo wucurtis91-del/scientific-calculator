@@ -218,5 +218,5 @@ struct InkFit: View {
 }
 struct MathFit: View {
     let tree: MathTree, size: CGFloat, room: CGFloat, most: CGFloat
-    var body: some View { let b = MathTypesetter().box(tree, size, inline: false), k = max(0.45, min(1, room / max(b.width + 2, 1), most / max(b.height + 2, 1))); MathLine(tree: tree, size: size * k) }
+    var body: some View { let b = MathTypesetter().box(tree, size, inline: false), k = max(0.45, min(1, room / max(b.width + 2, 1), most / max(b.height + 2, 1))); MathLine(tree: tree, size: size * k).frame(width: b.width * k > room ? room : nil, alignment: .leading).clipped() }
 }

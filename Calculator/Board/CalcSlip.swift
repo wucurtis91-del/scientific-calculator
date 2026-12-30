@@ -26,10 +26,10 @@ import SwiftUI
         }
         let t = Self.tree(n), b = set.box(t, 25 * u, inline: false), bw = b.width + 4, bh = b.height + 2; far = max(0.45, min(1, room / bw))
         let down = min(1, high / (h * k + bh * far)), across = min(1, (room - 18 * u) / (w + bw), high / max(h, bh))
-        if down < 0.97, across > min(k, far) * down { side = true; k = across; far = across } else { k *= down; far *= down }
+        if down < 0.97, across > min(k, far) * down { side = true; k = across; far = max(across, min(1, (room - 18 * u - w * k) / bw, high / bh)) } else { k *= down; far *= down }
         var i = CalcInk(row, 24 * u * k), z = set.box(t, 25 * u * far, inline: false)
         func all() -> CGFloat { side ? max(i.box.height, z.height) + 2 : i.box.height + z.height + 4 }
-        for _ in 0..<4 where all() > high + 0.5 && k > 0.2 { let m = 0.96 * high / all(); k *= m; far *= m; i = CalcInk(row, 24 * u * k); z = set.box(t, 25 * u * far, inline: false) }
+        for _ in 0..<4 where all() > high + 0.5 && k > 0.2 { let m = 0.96 * high / all(); k *= m; if !side || z.height + 2 > high { far *= m }; i = CalcInk(row, 24 * u * k); z = set.box(t, 25 * u * far, inline: false) }
         ink = i; size = 25 * u * far; beside = side; line = side ? max(i.box.height, z.height) + 2 : max(i.box.height + 2, min(30 * u, high - z.height - 2)); foot = side ? 0 : max(z.height + 2, min(32 * u, high - i.box.height - 2))
     }
 }
@@ -68,13 +68,13 @@ struct CalcSlip: View {
     @ViewBuilder private func now(_ c: Calculator, _ f: CalcFold, _ room: CGFloat) -> some View {
         let row = c.now?.row ?? c.line.row, spot = c.now == nil ? c.line.spot : nil
         if f.beside {
-            HStack(spacing: 0) { CalcNowLine(ink: f.ink, row: row, spot: spot, room: f.ink.box.width + 7, high: f.line, u: u); Spacer(minLength: 0); answer(c, f) }.frame(maxWidth: .infinity)
+            HStack(spacing: 0) { CalcNowLine(ink: f.ink, row: row, spot: spot, room: f.ink.box.width + 7, high: f.line, u: u); Spacer(minLength: 0); answer(c, f, room) }.frame(maxWidth: .infinity)
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 CalcNowLine(ink: f.ink, row: row, spot: spot, room: room, high: f.line, u: u)
                 ZStack(alignment: .trailing) {
                     if let s = c.say { Text(desk.tr(s)).font(Ink.font(14 * u)).foregroundStyle(Ink.black).lineLimit(2).minimumScaleFactor(0.8).frame(maxWidth: .infinity, alignment: .leading) }
-                    else if c.now != nil { answer(c, f) }
+                    else if c.now != nil { answer(c, f, room) }
                     else if !c.word.isEmpty { Text(c.word).font(Ink.font(15 * u, Ink.exam)).foregroundStyle(Ink.grey).frame(maxWidth: .infinity, alignment: .leading) }      // 外接键盘敲了一半的 si，也显示出来
                 }
                 .frame(maxWidth: .infinity, minHeight: f.foot, maxHeight: f.foot, alignment: .trailing)
@@ -82,9 +82,9 @@ struct CalcSlip: View {
             }
         }
     }
-    @ViewBuilder private func answer(_ c: Calculator, _ f: CalcFold) -> some View {
+    @ViewBuilder private func answer(_ c: Calculator, _ f: CalcFold, _ room: CGFloat) -> some View {
         if let n = c.now {
-            MathLine(tree:CalcFold.tree(n),size:f.size).fixedSize()
+            CalcAnswer(tree:CalcFold.tree(n),size:f.size,room:room)
                 .accessibilityLabel(desk.tr("等于")+" "+(desk.output ?? n.value.plain)).accessibilityIdentifier("答案")
                 .id(desk.output).transition(still ? .opacity : .opacity.combined(with:.offset(y:4*u)))
                 .contextMenu {
@@ -94,6 +94,15 @@ struct CalcSlip: View {
                     }
                 }
         }
+    }
+}
+/// 答案。缩到最小还放不下的，例如 1÷59 的循环节有 58 位，就左右滚着看，不截掉
+struct CalcAnswer: View {
+    let tree: MathTree, size: CGFloat, room: CGFloat
+    var body: some View {
+        if MathTypesetter().box(tree,size,inline:false).width > room {
+            ScrollView(.horizontal) { MathLine(tree:tree,size:size).fixedSize() }.scrollIndicatorsFlash(onAppear:true).frame(width:room)
+        } else { MathLine(tree:tree,size:size).fixedSize() }
     }
 }
 /// 上面算过的一行

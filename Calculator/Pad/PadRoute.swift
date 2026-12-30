@@ -36,11 +36,15 @@ import Foundation
         case .menu:
             if action.steers || action == .back || action == .key(.clear) { return true }
             if case .page = action { return !underForm }
-            if menuDigit(action) != nil && picks { return true }
+            if picks, let label = menuDigit(action) { return answers(label) }
+            // 这几颗改的是菜单后面那一行，看不见，先收了菜单再按
+            if [.key(.back),.insert,.boundary(false),.boundary(true),.equality,.approximate].contains(action) { return false }
             return !underForm
         case .form:
             switch action {
-            case .back,.ok,.boundary,.approximate,.key(.equals),.key(.up),.key(.down): return true
+            case .back,.ok,.boundary,.approximate,.key(.equals): return true
+            case .key(.up): return !panel.supportsReplay || panel.canGoEarlier
+            case .key(.down): return !panel.supportsReplay || panel.canGoLater
             case .page(let page): return shelf(page) != nil
             default: return padToken(action) != nil
             }
@@ -102,7 +106,11 @@ import Foundation
         else if action.steers { moveMenu(action); tapped() }
         else if action == .key(.clear) { closeMenu() }
         else if picks, let label = menuDigit(action) { _ = shortcut(label) }
-        else { perform(action) }                                         // 菜单开着按 sin：收起菜单，写进算式
+        else {                                                           // 菜单开着按 sin：收起菜单，写进算式
+            // 正在填一格的时候这几颗只回一句话，话写在算式那一屏，先回去才看得见
+            if editing != nil, [.imaginary,.polar,.key(.flip),.page(.format)].contains(action) { go(.keys) }
+            perform(action)
+        }
     }
     /// AC 一下收掉整串菜单。从表单里点开的选项，收到表单为止，填了一半的数不丢。
     func closeMenu() {
@@ -191,7 +199,7 @@ import Foundation
         switch action {
         case .imaginary: return complexField ? "i" : nil
         case .polar: return complexField ? "∠" : nil
-        case .equality: return tool == .solver || tool == .sheet || tool == .complex && form.choice("verify") == 1 ? "=" : nil
+        case .equality: return writesEquals ? "=" : nil
         case .key(let key):
             switch key {
             case .digit(let n): return String(n)

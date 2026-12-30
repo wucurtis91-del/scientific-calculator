@@ -165,6 +165,13 @@ indirect enum CalcAtom: Hashable, Sendable {
 extension CalcRow {
     var size: Int { reduce(0) { $0 + $1.size } }
     /// 里头套了几层
+    /// 这一行里有随机数
+    var rolls: Bool { contains { atom in
+        if atom.is(.cw(.random)) { return true }
+        if case .call(.ranInt,_) = atom { return true }
+        if case .template(.ranInt,_) = atom { return true }
+        return atom.slots.contains(where:\.rolls)
+    } }
     var deep: Int { map { $0.slots.isEmpty ? 0 : 1 + ($0.slots.map(\.deep).max() ?? 0) }.max() ?? 0 }
     var performsAnalysis: Bool {
         contains { item in
@@ -420,17 +427,31 @@ struct Calculator: Sendable {
         now?.extra = .fraction(n/f,d/f,f)
     }
     private var base: CalcValue? = nil                                   // 亮着的这个答案是拿哪个 Ans 算的
+    private var before: CalcMemory?, landed: String?                     // 按 EXE 之前的变量；亮着的这一行存进了哪个
     private var odd = "", full = false, strict = false                   // 计算器里没有的字；这一行写满过；正在粘，x 不当乘号
     private var soft: [Bool] = []                                        // 敲键盘时自己进去的那几层：遇到加减乘除自己出来，1/2+3 才不会变成 1/(2+3)。真：带着括号进去的，要等右括号
     init(rad: Bool = false) { angle = rad ? .radian : .degree }
     mutating func setAngle(_ unit: CalcAngle) {
         angle = unit
-        if now != nil { run() }
+        guard let shown = now, !shown.row.rolls else { return }             // 随机数换单位不重抽
+        guard let start = before else { run(); return }
+        // 亮着的这一行已经存过一回数了，重算要从按 EXE 之前的变量算起，不然 A+1→A 会多加一次
+        let kept = memory
+        memory = start; memory.rounding = kept.rounding
+        run()
+        memory = kept
+        guard let now else { return }
+        ans = now.value
+        // 存进去的那个变量，后来没改过才跟着换
+        if let name = landed, kept.values[name] == shown.value { memory.values[name] = now.value }
+        if case .coordinate(let old) = shown.extra, case .coordinate(let new) = now.extra, kept.values["x"] == old.first { memory.recordCoordinate(new) }
     }
+    /// 撤消以后，Ans 跟亮着的答案对上
+    mutating func relight() { if let v = now?.value { ans = v } }
     // 更换答案或清空寄存器后，改角度不能再次执行旧的赋值式。未算完的输入原样保留。
     private mutating func retireAnswer() {
         if now != nil { lift(); line = CalcLine() }
-        following = nil; base = nil
+        following = nil; base = nil; before = nil
     }
     mutating func clearVariables() { retireAnswer(); memory.clearRegisters() }
     mutating func remember(_ value: CalcValue) { retireAnswer(); ans = value }
@@ -447,7 +468,7 @@ struct Calculator: Sendable {
     mutating func accept(_ v: CalcValue) {
         following = nil; previous = nil; lift()
         line = CalcLine([.kept(v)])
-        say = nil; word = ""; soft = []; base = ans; ans = v
+        say = nil; word = ""; soft = []; base = ans; before = memory; landed = nil; ans = v
         now = Past(row: line.row, value: v)
     }
     /// 表格和求解器用的式子。拒绝读不全的输入，不能把 2x+1 偷偷当成 2+1。
@@ -553,7 +574,7 @@ struct Calculator: Sendable {
                 following = Array(line.row.dropFirst(i+1))
                 line = CalcLine(Array(line.row.prefix(i)))
             }
-            previous = nil; base = ans; run()
+            previous = nil; base = ans; before = memory; run()
         default: break
         }
     }
@@ -603,6 +624,7 @@ struct Calculator: Sendable {
             if cw {
                 let (result,name) = try CWProgram(angle:angle,ans:base,memory:memory).execute(line.row,verify:verify,manual:manual)
                 if case .coordinate(let pair) = result.extra { memory.recordCoordinate(pair) }
+                landed = name
                 if let name { memory.values[name] = result.value }
                 now = result; now?.flat = flat; ans = result.value
             } else {
@@ -673,6 +695,9 @@ extension Calculator {
         if t.range(of:#"(?i)\b(log|gcd|lcm|mix|rep|rndfix|ranint#?|dms|pol|rec|root|sum|prod|integral|diff|d/dx)\s*[(（]"#,options:.regularExpression) == nil {
             swap("(?<=[0-9])[,，](?=[0-9]{3}(?![0-9]))", "")
         }
+        swap("(?<=[0-9])\u{202F}(?=[0-9]{3})", "")                         // 三位一分隔的那个窄空格
+        swap("(?<![0-9.])([0-9]+)\\s+([0-9]{1,2}|[0-9]{3}(?=\\s*[/∕⁄]\\s*[0-9]{3})|[0-9]{4,})\\s*[/∕⁄]\\s*([0-9]+)(?![0-9.])", "mix($1,$2,$3)")      // 带分数 1 2/3，不能连成 12/3
+        swap("^([−-]?[0-9]+\\.[0-9]*)\\(([0-9]+)\\)$", "rep($1,$2)")      // 整段是 0.1(6) 这种循环小数
         swap("([0-9]\\.?)[eE]([+\\-−]?[0-9])", "$1E$2"); swap("([0-9.)π²³])\\s*[xX]\\s*(?=[0-9.(√πsctlaeSCTLAE])", "$1*")
         let tiny = Array("⁰¹²³⁴⁵⁶⁷⁸⁹"); var out = "", run = false
         for c in t { let n = tiny.firstIndex(of: c), sign = c == "⁻" ? "-" : c == "⁺" ? "+" : nil; if n != nil || sign != nil { if !run { out += "^"; run = true }; out += n.map(String.init) ?? sign! } else { if run { out.append(Self.out); run = false }; out.append(c) } }
@@ -710,7 +735,10 @@ extension Calculator {
             settle(); hit(.variable(name)); return
         }
         // 一个字一个字敲 Ans：A 已经先当变量落下了，n、s 跟上来才知道是 Ans
-        if word == "n", c == "s" || c == "S", now == nil, line.spot.at > 0, line.here[line.spot.at - 1].is(.variable("A")) { word = ""; line.back(); hit(.ans); return }
+        if word == "n", c == "s" || c == "S", now == nil, line.spot.at > 0, line.here[line.spot.at - 1].is(.variable("A")) {
+            let over = overwrite; overwrite = false                      // A 落下时已经盖掉一个字，换成 Ans 不再多盖一个
+            word = ""; line.back(); hit(.ans); overwrite = over; return
+        }
         if c.isASCII, c.isLetter { letter(Character(c.lowercased())); return }
         finish(); let before = line.spot.at > 0 && now == nil ? line.here[line.spot.at - 1] : nil, bare = now == nil && (before == nil || before!.op || before!.is(.open))      // bare：光标前面没有数
         switch c {
@@ -767,21 +795,27 @@ extension Calculator {
 struct CalcFault: Error, Hashable { let say: String, spot: CalcSpot }
 enum Calc {
     static func value(_ r: CalcRow, angle: CalcAngle, ans: CalcValue? = nil, memory: CalcMemory = .init()) throws -> CalcValue {
-        var p = Reader(row: r, path: [], angle: angle, ans: ans, memory: memory)
-        return try p.whole("这一行还空着。")
+        try CalcRoom.deep {
+            var p = Reader(row: r, path: [], angle: angle, ans: ans, memory: memory)
+            return try p.whole("这一行还空着。")
+        }
     }
 
     /// ÷R 与乘除同级。返回这行最后一次 ÷R 的余数，续算和 Ans 使用算式的数值。
     static func result(_ row: CalcRow,angle: CalcAngle,ans: CalcValue?,memory: CalcMemory) throws -> (CalcValue,CalcValue?) {
-        var reader = Reader(row:row,path:[],angle:angle,ans:ans,memory:memory)
-        let v = try reader.whole("这一行还空着。")
-        return (try memory.checked(v),reader.remainder)
+        try CalcRoom.deep {
+            var reader = Reader(row:row,path:[],angle:angle,ans:ans,memory:memory)
+            let v = try reader.whole("这一行还空着。")
+            return (try memory.checked(v),reader.remainder)
+        }
     }
 
     /// 定义 f、g 时只走一遍语法。不能代入一个随意的 x，合法的函数在该点可能无定义。
     static func checkSyntax(_ row: CalcRow) throws {
-        var reader = Reader(row:row, path:[], angle:.degree, ans:CalcValue(.zero), memory:.init(), syntaxOnly:true)
-        _ = try reader.whole("请先填写函数。")
+        try CalcRoom.deep {
+            var reader = Reader(row:row, path:[], angle:.degree, ans:CalcValue(.zero), memory:.init(), syntaxOnly:true)
+            _ = try reader.whole("请先填写函数。")
+        }
     }
 
     private struct Reader {

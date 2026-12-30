@@ -40,7 +40,7 @@ struct PadPaper: View {
             HStack(spacing:0) {
                 CalcNowLine(ink:f.ink,row:row,spot:spot,room:f.ink.box.width+7,high:f.line,u:u)
                 Spacer(minLength:0)
-                answer(c,f)
+                answer(c,f,room)
             }
         } else {
             VStack(alignment:.leading,spacing:6*u) {
@@ -49,8 +49,8 @@ struct PadPaper: View {
                     if let say = c.say {
                         Text(desk.tr(say)).font(Ink.font(17*u)).fixedSize(horizontal:false,vertical:true)
                             .frame(maxWidth:.infinity,alignment:.leading)
-                    } else if c.now != nil { answer(c,f); beside(c) }
-                    else if !c.word.isEmpty {                            // 键盘敲了一半的 si，让他看见
+                    } else if c.now != nil { answer(c,f,room); beside(c) }
+                    else if !c.word.isEmpty {                            // 键盘敲了一半的 si，也显示出来
                         Text(c.word).font(Ink.font(18*u,Ink.exam)).foregroundStyle(Ink.grey).frame(maxWidth:.infinity,alignment:.leading)
                     }
                 }.frame(maxWidth:.infinity,minHeight:f.foot,alignment:.topTrailing)
@@ -58,9 +58,9 @@ struct PadPaper: View {
             }
         }
     }
-    @ViewBuilder private func answer(_ c: Calculator,_ f: CalcFold) -> some View {
+    @ViewBuilder private func answer(_ c: Calculator,_ f: CalcFold,_ room: CGFloat) -> some View {
         if let n = c.now {
-            MathLine(tree:CalcFold.tree(n),size:f.size).fixedSize()
+            CalcAnswer(tree:CalcFold.tree(n),size:f.size,room:room)
                 .accessibilityLabel(desk.tr("等于")+" "+(desk.output ?? n.value.plain)).accessibilityIdentifier("答案")
                 .id(desk.output).transition(still ? .opacity : .opacity.combined(with:.offset(y:4*u)))
                 .draggable(desk.output ?? n.value.plain)
@@ -77,10 +77,10 @@ struct PadPaper: View {
     }
     private func other(_ n: Calculator.Past) -> MathTree? {
         guard n.extra == .normal, !desk.prefs.io.linear, desk.engShift == 0, let shown = desk.output else { return nil }
-        let decimal = n.value.plain
-        if desk.panel.format == .standard, let exact = n.value.cwExact, shown == exact, exact != decimal { return .txt(decimal,"n") }
-        if shown == decimal, let exact = n.value.cwExact, exact != decimal { return n.value.tree(cw:true) }
-        return nil
+        guard let exact = n.value.cwExact, exact != n.value.plain, [.standard,.decimal].contains(desk.panel.format) else { return nil }
+        // 小数可能写成 1 × 10⁻³ 或 0,001，不能拿字去比
+        if n.flat || desk.panel.format == .decimal || desk.prefs.io.decimal && !desk.forceExact { return n.value.tree(cw:true) }
+        return shown == desk.prefs.tokens(exact) ? .txt(desk.prefs.tokens(n.value.plain),"n") : nil
     }
     @ViewBuilder private var menu: some View {
         if let text = desk.output {
@@ -111,7 +111,7 @@ private struct PadPast: View {
                 InkFit(row:p.row,size:19*u,room:room*0.54).frame(maxWidth:.infinity,minHeight:44*u,alignment:.leading).contentShape(.rect)
             }.accessibilityLabel("↺ "+desk.tr(p.row.spoken)).accessibilityHint(desk.tr("拿下来接着改"))
             Button { CalcClicks.key(.shift); desk.take(p.value) } label: {
-                MathLine(tree:tree,size:19*u*fit).fixedSize().frame(minWidth:44*u,minHeight:44*u,alignment:.trailing).contentShape(.rect)
+                MathLine(tree:tree,size:19*u*fit).fixedSize().frame(width:box.width*fit > room*0.42 ? room*0.42 : nil,alignment:.leading).clipped().frame(minWidth:44*u,minHeight:44*u,alignment:.trailing).contentShape(.rect)
             }.foregroundStyle(Ink.black).accessibilityLabel("= "+value).accessibilityHint(desk.tr("当一个数放进现在这一行"))
                 .draggable(value)
                 .contextMenu {

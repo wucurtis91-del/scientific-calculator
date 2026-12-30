@@ -138,7 +138,7 @@ extension SciRegression.Fit {
     }
 }
 
-// 第 84–85 页。P、R 分别直接算左右尾，避免在远尾做 1 减去接近 1 的数。
+// P、R 分别直接算左右尾，避免在远尾做 1 减去接近 1 的数。
 enum SciNormal: String, CaseIterable {
     case lower = "P", middle = "Q", upper = "R"
     static let keys = ["t"] + allCases.map { $0.rawValue+"(" }

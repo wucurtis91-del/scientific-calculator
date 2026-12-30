@@ -4,6 +4,8 @@ import SwiftUI
 struct SciStrip: View {
     let desk: CalcDesk, u: CGFloat
     var numbers = true                                                   // 菜单里要不要「123」那颗编号键盘的开关
+    /// iPad 侧拉时左上角让给了窗口圆点，英文的长标题一行放不下就折成两行。iPhone 照旧缩一缩，摆一行
+    private var lines: Int { UIDevice.current.userInterfaceIdiom == .pad ? 2 : 1 }
     private var title: String {
         switch desk.panel.page {
         case .cw(let m): return m.title
@@ -37,7 +39,7 @@ struct SciStrip: View {
                 else { Spacer(minLength:0) }
             } else {
                 icon("chevron.left","返回计算器") { desk.back() }
-                Text(desk.tr(title)).font(Ink.font(15*u,nil,.semibold)).lineLimit(1).minimumScaleFactor(0.7).layoutPriority(1).contentTransition(.opacity)
+                Text(desk.tr(title)).font(Ink.font(15*u,nil,.semibold)).lineLimit(lines).minimumScaleFactor(0.7).layoutPriority(1).contentTransition(.opacity)
                 Spacer(minLength:0)
                 if desk.panel.isForm {
                     if desk.panel.canGoEarlier { icon("clock.arrow.circlepath","查看计算历史") { desk.stepReplay(-1) } }

@@ -53,7 +53,8 @@ struct PhonePlan: Equatable {
             wide = min(size.width - (size.width < 380 ? 12 : 16), 560); u = min(max(wide / 335, 0.88), 1.25)
             strip = 44 * min(u, 1.15); gap = 8 * u
             let room = max(size.height - strip - gap - 4, 300)
-            deck = min(max(room - 270 * u, wide * 1.25), room - (room < 540 ? 84 : 120) * u); slip = room - deck
+            let least = min(max(room * 0.21, 80), 120) * u               // 侧拉的窗口能拖得很矮，显示屏让一点高度给键
+            deck = min(max(room - 270 * u, wide * 1.25), room - least); slip = room - deck
             ink = min(max(slip / 150, 1), 1.4) * min(u, 1.15); key = min(deck / 8.2, 60 * u)
         }
     }

@@ -60,6 +60,7 @@ struct SciInput: View {
                         }
                     }.padding(9*u)
                 }.onChange(of:form.selected) { _,next in scroller.scrollTo(next) }
+                    .onGeometryChange(for:CGFloat.self) { $0.size.height } action: { _ in scroller.scrollTo(form.selected) }      // 窗口变矮、底下多出一行提示，正在填的那一格还要露着
             }
             if let text = desk.panel.error {
                 Text(desk.tr(text)).font(Ink.font(13*u,nil,.medium)).foregroundStyle(Ink.red)

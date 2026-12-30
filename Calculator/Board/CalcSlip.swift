@@ -43,20 +43,23 @@ struct CalcSlip: View {
     @Environment(\.accessibilityReduceMotion) private var still
     private var desk: CalcDesk { .now }
     var body: some View {
-        let c = desk.c, room = wide - 28 * u, tall = high - (2 * edge + 2) * u, f = CalcFold(c, room: room, high: tall, u: u), full = alone || tall - f.line - f.foot < 14 * u      // full：现在这一行自己就占满了，上头不留半行
+        let c = desk.c, room = wide - 28 * u, tall = high - (2 * edge + 2) * u, f = CalcFold(c, room: room, high: tall, u: u), full = alone || tall - f.line - f.foot < 26 * u      // full：剩下的高度露不出上面一整行，就只摆现在这一行，不留半行
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(c.past.indices, id: \.self) { i in
                     CalcOldLine(p:c.past[i],room:room,u:u)
                         .background(desk.browse == i ? Ink.pen.opacity(0.10) : .clear,in:.rect(cornerRadius:6*u)).id(i)
                 }
-                now(c, f, room).padding(.top, 2 * u).frame(minHeight: full ? high - 2 * edge * u : nil, alignment: .center)
+                now(c, f, room).frame(minHeight: full ? high - 2 * edge * u : nil, alignment: .center).padding(.top, (full ? c.past.isEmpty ? 0 : edge : 2) * u)
             }
             .padding(.horizontal, 14 * u).padding(.vertical, edge * u).frame(maxWidth: .infinity, minHeight: high, alignment: .bottom)
         }
         .scrollPosition($seat).defaultScrollAnchor(.bottom).scrollIndicators(.never).modifier(SoftEnds(tall: (full && rest ? 4 : 14) * u))
         .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height - $0.containerSize.height - $0.contentOffset.y < 2 } action: { rest = $1 }
         .frame(height: high).background { RoundedRectangle(cornerRadius: 14 * u, style: .continuous).fill(Ink.sheet) }.clipShape(RoundedRectangle(cornerRadius: 14 * u, style: .continuous))
+        .onChange(of: high, initial: true) {                              // 窗口拖矮了、换成侧拉了，现在这一行或者正在翻看的那一行还要露着
+            if let i = desk.browse { seat.scrollTo(id: i, anchor: .center) } else { seat.scrollTo(edge: .bottom) }
+        }
         .onChange(of: c.line) { seat.scrollTo(edge: .bottom) }.onChange(of: c.now) { seat.scrollTo(edge: .bottom) }
         .onChange(of: desk.browse) { _,i in
             if let i { seat.scrollTo(id:i,anchor:.center) } else { seat.scrollTo(edge:.bottom) }

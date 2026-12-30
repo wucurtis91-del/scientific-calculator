@@ -30,7 +30,7 @@ struct CWDeck: View {
         let nav = key.action.isNavigation
         let accent = key.action == .shift && shifted || key.alt?.action == .insert && (desk.c.inserting || desk.c.overwrite)
         let repeated = label.action.repeats
-        let rich = h >= 32*u && (!nav || key.action == .page(.catalog))
+        let rich = h >= (nav ? 32 : 35)*u && (!nav || key.action == .page(.catalog))
         let caption = key.alt == nil || shifted ? "" : key.alt!.text
         let on = live?(label.action) ?? true
         return Button {

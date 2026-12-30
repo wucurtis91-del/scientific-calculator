@@ -33,7 +33,7 @@ enum CalcHardKey: Equatable {
         if panel.page == .keys { return c.verify }
         guard panel.isForm else { return false }
         let form = panel.form
-        return form.tool == .solver || form.tool == .sheet || form.tool == .complex && form.choice("verify") == 1
+        return form.tool == .solver && form.selected == 0 || form.tool == .sheet || form.tool == .complex && form.choice("verify") == 1
     }
 
     private func printable(_ s: String) -> Bool { !s.isEmpty && s.unicodeScalars.allSatisfy { $0.value >= 32 && !(0xF700...0xF8FF).contains($0.value) } }
@@ -53,7 +53,7 @@ enum CalcHardKey: Equatable {
         case .paste(let s): paste(s)
         case .copy:
             guard let text = output else { return false }
-            CalcClip.copy(text)
+            CalcClip.copy(text,c.now?.value)
         case .escape:                                                    // 头一下清这一行，已经空了就不收
             if editing != nil { cancelField() }
             else if browse != nil { browse = nil; tapped() }
@@ -126,12 +126,16 @@ enum CalcHardKey: Equatable {
 /// 剪贴板
 @MainActor enum CalcClip {
     #if os(iOS)
-    static func copy(_ s: String) { UIPasteboard.general.string = s }
+    static func copy(_ s: String,_ value: CalcValue? = nil) { UIPasteboard.general.string = s; keep(s,value) }
     static var text: String? { UIPasteboard.general.string }
     static var any: Bool { UIPasteboard.general.hasStrings }
     #else
     static private(set) var text: String?                                // 命令行检查用，不碰系统的剪贴板
-    static func copy(_ s: String) { text = s }
+    static func copy(_ s: String,_ value: CalcValue? = nil) { text = s; keep(s,value) }
     static var any: Bool { text != nil }
     #endif
+    private static var last: (text: String,value: CalcValue)?
+    private static func keep(_ s: String,_ value: CalcValue?) { last = value.map { (s,$0) } }
+    /// 1/59 的循环节有 58 位，照字读不回来。粘的就是刚复制出去的那一串，直接用原来的数
+    static func long(_ s: String) -> CalcValue? { s.count > 30 && last?.text == s ? last?.value : nil }
 }

@@ -85,7 +85,7 @@ struct CalcSlip: View {
                 .accessibilityLabel(desk.tr("等于")+" "+(desk.output ?? n.value.plain)).accessibilityIdentifier("答案")
                 .id(desk.output).transition(still ? .opacity : .opacity.combined(with:.offset(y:4*u)))
                 .contextMenu {
-                    if let text = desk.output { Button(desk.tr("复制结果")) { CalcClip.copy(text) } }
+                    if let text = desk.output { Button(desk.tr("复制结果")) { CalcClip.copy(text,n.value) } }
                     ForEach(CalcMemory.names,id:\.self) { name in
                         Button(desk.tr("存入")+" "+name) { desk.store(n.value,in:name) }
                     }

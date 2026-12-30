@@ -18,6 +18,7 @@ enum CalcRoom {
 
     static func deep<T>(_ work: @escaping () throws -> T) throws -> T {
         if Thread.current.threadDictionary[key] != nil { return try work() }
+        try Task.checkCancellation()
         let job = Job(work)
         let thread = Thread {
             Thread.current.threadDictionary[key] = job.stop

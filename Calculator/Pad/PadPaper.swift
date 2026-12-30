@@ -83,7 +83,7 @@ struct PadPaper: View {
     }
     @ViewBuilder private var menu: some View {
         if let text = desk.output {
-            Button(desk.tr("复制"),systemImage:"doc.on.doc") { CalcClip.copy(text) }
+            Button(desk.tr("复制"),systemImage:"doc.on.doc") { CalcClip.copy(text,desk.c.now?.value) }
         }
         Button(desk.tr("粘贴"),systemImage:"doc.on.clipboard") {
             if let text = CalcClip.text { desk.paste(text) }
@@ -114,7 +114,7 @@ private struct PadPast: View {
             }.foregroundStyle(Ink.black).accessibilityLabel("= "+value).accessibilityHint(desk.tr("当一个数放进现在这一行"))
                 .draggable(value)
                 .contextMenu {
-                    Button(desk.tr("复制"),systemImage:"doc.on.doc") { CalcClip.copy(value) }
+                    Button(desk.tr("复制"),systemImage:"doc.on.doc") { CalcClip.copy(value,p.value) }
                     Menu(desk.tr("存入变量"),systemImage:"arrow.down.to.line") {
                         ForEach(CalcMemory.names,id:\.self) { name in Button(name) { desk.store(p.value,in:name) } }
                     }

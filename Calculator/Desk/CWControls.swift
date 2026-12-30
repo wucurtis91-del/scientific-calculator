@@ -235,8 +235,8 @@ import SwiftUI
         case .undo: go(.keys); undoKey()
         case .manual(let v):
             prefs.manual = v
-            if c.now != nil { c.setAngle(c.angle) }
             go(.keys)
+            if c.now != nil { retune(c.angle) }
         case .simple:
             go(.keys)
             if c.now == nil { press(.equals) }
@@ -275,7 +275,7 @@ import SwiftUI
                 }
             }
             back()
-        case .angle(let unit): change(unit); back()
+        case .angle(let unit): back(); change(unit)
         case .reset(let what):
             stop()
             var p = prefs

@@ -172,6 +172,10 @@ extension CalcRow {
         if case .template(.ranInt,_) = atom { return true }
         return atom.slots.contains(where:\.rolls)
     } }
+    var callsFunction: Bool { contains { atom in
+        if case .call(let f,_) = atom, f == .fx || f == .gx { return true }
+        return atom.slots.contains(where:\.callsFunction)
+    } }
     var deep: Int { map { $0.slots.isEmpty ? 0 : 1 + ($0.slots.map(\.deep).max() ?? 0) }.max() ?? 0 }
     var performsAnalysis: Bool {
         contains { item in
@@ -433,7 +437,8 @@ struct Calculator: Sendable {
     init(rad: Bool = false) { angle = rad ? .radian : .degree }
     mutating func setAngle(_ unit: CalcAngle) {
         angle = unit
-        guard let shown = now, !shown.row.rolls else { return }             // 随机数换单位不重抽
+        guard let shown = now, !shown.row.rolls else { return }             // 随机数换单位不重抽，藏在 f、g 里的也一样
+        if shown.row.callsFunction, memory.functions.values.contains(where:\.rolls) { return }
         guard let start = before else { run(); return }
         // 亮着的这一行已经存过一回数了，重算要从按 EXE 之前的变量算起，不然 A+1→A 会多加一次
         let kept = memory
@@ -444,8 +449,12 @@ struct Calculator: Sendable {
         ans = now.value
         // 存进去的那个变量，后来没改过才跟着换
         if let name = landed, kept.values[name] == shown.value { memory.values[name] = now.value }
-        if case .coordinate(let old) = shown.extra, case .coordinate(let new) = now.extra, kept.values["x"] == old.first { memory.recordCoordinate(new) }
+        guard case .coordinate(let old) = shown.extra, case .coordinate(let new) = now.extra else { return }
+        if landed != "x", kept.values["x"] == old.first { memory.values["x"] = new.first }
+        if landed != "y", let was = old.second, let next = new.second, kept.values["y"] == was { memory.values["y"] = next }
     }
+    /// 换单位重算到一半不要了：单位照新的，旧答案收到上面去
+    mutating func abandon(_ unit: CalcAngle) { retireAnswer(); angle = unit }
     /// 撤消以后，Ans 跟亮着的答案对上
     mutating func relight() { if let v = now?.value { ans = v } }
     // 更换答案或清空寄存器后，改角度不能再次执行旧的赋值式。未算完的输入原样保留。

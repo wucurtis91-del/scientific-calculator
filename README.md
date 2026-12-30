@@ -73,3 +73,5 @@ This compiles the calculator with `swiftc` on a Mac and needs Node and Python 3,
 STIX Two Text, and Paper Math, a modified version of STIX Two Math built by `tools/build_math_font.py`. Both are under the [SIL Open Font License](Calculator/Resources/Fonts/OFL.txt).
 
 This is an independent project and is not affiliated with any calculator maker.
+
+© 2026 Keao Wu. [Copyright · 版权](COPYRIGHT.md)

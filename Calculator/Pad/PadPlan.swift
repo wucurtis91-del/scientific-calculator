@@ -23,10 +23,10 @@ struct PadPlan: Equatable, Sendable {
             screen = CGRect(x:edge,y:edge,width:w-edge*3-wide,height:tall)
         } else if w >= 560, h >= 720 {
             kind = .stack
-            let wide = min(w-edge*2,920)
+            let wide = w-edge*2
             let tall = within(h*0.52,400,max(400,wide*0.86)).rounded()
-            deck = CGRect(x:((w-wide)/2).rounded(),y:h-edge-tall,width:wide,height:tall)
-            screen = CGRect(x:edge,y:edge,width:w-edge*2,height:h-edge*3-tall)
+            deck = CGRect(x:edge,y:h-edge-tall,width:wide,height:tall)
+            screen = CGRect(x:edge,y:edge,width:wide,height:h-edge*3-tall)
         } else {
             kind = .phone
             screen = CGRect(x:0,y:0,width:w,height:h); deck = .zero

@@ -19,7 +19,6 @@ struct PhoneRoot: View {
             .frame(width: g.size.width, height: g.size.height)
         }
         .background { Ink.desk.ignoresSafeArea() }
-        .statusBarHidden(false)
     }
     private func main(_ p: PhonePlan) -> some View {
         VStack(spacing: p.gap) {

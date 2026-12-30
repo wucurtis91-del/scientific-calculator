@@ -9,7 +9,8 @@ import UIKit
     }
     var body: some Scene {
         WindowGroup {
-            if UIDevice.current.userInterfaceIdiom == .pad { PadRoot() } else { PhoneRoot() }
+            if UIDevice.current.userInterfaceIdiom == .pad { PadRoot() }
+            else { PhoneRoot().background { PadEar().accessibilityHidden(true) } }          // iPhone 也能接外接键盘
         }
     }
     #if DEBUG

@@ -5,8 +5,8 @@ import Foundation
     struct Problem: Error, CustomStringConvertible { let description: String }
     static var count = 0
     static let d = CalcDesk.now
-    static func test(_ message: String,_ yes: @autoclosure () -> Bool) throws {
-        guard yes() else {
+    static func test(_ message: String,_ yes: @autoclosure () throws -> Bool) throws {
+        guard try yes() else {
             let why = d.c.say ?? d.panel.error ?? d.output ?? d.c.line.row.spoken
             throw Problem(description:"\(message)。\(d.panel.page)  \(why)")
         }
@@ -309,7 +309,7 @@ import Foundation
         d.perform(.reset(.all)); try test("恢复默认后都开着",d.prefs.sound && d.prefs.haptic)
         try hardware()
         try quiet()
-        try pad()
+        try pad(); try await beside()
         try await deep()
         try await turning()
         let homes = d.layout.apps.prefix(12)
@@ -467,7 +467,131 @@ import Foundation
         d.go(.cw(.tools)); let list = d.currentOptions
         for i in 0..<9 { try test("工具里第 \(i+1) 项",d.padTakes(.key(.digit(i+1))) == (i < list.count && !list[i].disabled)) }
         d.go(.form(.complex)); try test("复数没有历史，上下键不亮",!d.padTakes(.key(.down)))
-        d.go(.form(.polynomial)); try test("方程的上下键照样走行",d.padTakes(.key(.down)))
+        d.go(.form(.simultaneous)); try test("方程组的上下键照样走行",d.padTakes(.key(.down)))
+        d.go(.form(.polynomial)); try test("只有一行系数，上下键淡着，OK 还亮",!d.padTakes(.key(.down)) && !d.padTakes(.key(.up)) && d.padTakes(.ok))
         restart()
+    }
+    /// 键盘和表单、菜单、结果同时在屏幕上，每颗键都要写对地方、写成对的字
+    static func beside() async throws {
+        func form(_ tool: SciTool,_ fill: () -> Void = {}) { restart(); d.prefs.second = false; d.go(.form(tool)); d.panel.form.clearData(); fill() }
+        func cell(_ keys: CWAction...) throws -> Double {
+            for k in keys { try test("表单里能按 \(k)",d.padTakes(k)); d.padSend(k) }
+            return try SciEnvironment(angle:.degree,memory:d.c.memory,ans:d.c.ans).value(d.panel.form.values[d.panel.form.selected]).d
+        }
+        func n(_ i: Int) -> CWAction { .key(.digit(i)) }
+        func near(_ a: Double,_ b: Double) -> Bool { abs(a-b) < 1e-9*max(1,abs(b)) }
+        let ten = CWAction.key(.scientific), letterA = CWAction.key(.variable("A"))
+        // 写进格子的字
+        form(.polynomial); try test("2e+1 里的 e 是自然常数",near(try cell(n(2),.key(.e),.key(.add),n(1)),2*exp(1.0)+1))
+        form(.polynomial); try test("数字后面的 ×10ˣ",try cell(n(2),ten,n(3)) == 2000)
+        form(.polynomial); try test("空格子里的 ×10ˣ 是 1 × 10³",try cell(ten,n(3)) == 1000)
+        form(.polynomial); try test("括号后面的 ×10ˣ",try cell(.key(.open),n(1),.key(.add),n(2),.key(.close),ten,n(3)) == 3000)
+        form(.polynomial); d.c.memory.values["A"] = CalcValue(CalcRatio(whole:2))
+        try test("A 后面的 sin 不是反正弦",near(try cell(letterA,.key(.call(.sin)),n(3),n(0),.key(.close)),1))
+        form(.polynomial); d.c.memory.values["E"] = CalcValue(CalcRatio(whole:3)); try test("2E1 里的 E 是变量",try cell(n(2),.key(.variable("E")),.key(.mul),n(1)) == 6)
+        form(.base); d.panel.form.choose(0,1); d.padSend(n(1)); d.padSend(.key(.variable("E"))); try test("十六进制的 1E 还是一个数",d.panel.form.values.first?.hasSuffix("1E") == true)
+        form(.sheet); d.keyboardKey("="); d.keyboardKey("B"); d.keyboardKey("1"); d.keyboardKey("×10ˣ"); try test("B1 × 10ˣ 不会写成 B1E",d.panel.form.values[0] == "=B1 1E")
+        form(.complex); for k: CWAction in [.key(.e),.imaginary] { d.padSend(k) }; d.keyboardKey("计算"); try await finish()
+        try test("复数里 e 后面接 i",d.panel.page == .result)
+        form(.matrix); func line() -> Int? { d.panel.form.fields.firstIndex { $0.id == "linearExpression" } }
+        for i in SciForm.matrixOps.indices where line() == nil { d.panel.form.choose(0,i) }
+        d.panel.form.focus(line() ?? 0); try test("印着 Ans 的键写 Ans",line() != nil && d.padToken(.key(.ans)) == "Ans" && d.padExtras.contains("MatAns"))
+        form(.polynomial); d.panel.bank = 1; try test("阶乘和百分号有地方按",Set(["!","%"]).isSubset(of:d.padExtras))
+        form(.base); d.panel.form.choose(0,1); try test("十六进制里能写别的进制",Set(["d","h","b","o"]).isSubset(of:d.padExtras))
+        // ×10ˣ 先跟前面那个数结合，跟主屏一样
+        let two: [CWAction] = [.key(.open),n(1),.key(.add),n(1),.key(.close)]
+        for tool: SciTool in [.table,.polynomial,.complex,.sheet] {
+            form(tool); if tool == .sheet { d.keyboardKey("=") }
+            for k in [n(8),.key(.div)]+two+[ten,n(3)] { d.padSend(k) }
+            let s = d.panel.form.values[0], v = tool == .complex ? try SciComplex.evaluate(s,env:.init()).re : tool == .sheet ? try SciSheet(d.panel.form.entries,.init()).values()["A1"]?.d ?? 0 : try SciEnvironment().value(s).d
+            try test("8÷(1+1) ×10ˣ 3 在\(tool.rawValue)里是 0.004",near(v,0.004))
+        }
+        form(.complex); for k in two+[ten,.key(.minus),n(3),.imaginary] { d.padSend(k) }
+        let small = try SciComplex.evaluate(d.panel.form.values[0],env:.init()); try test("10 的负 3 次方后面的 i 不进指数",near(small.im,0.002) && small.re == 0)
+        try test("手写的 10^−3i 也一样",near(try SciComplex.evaluate("10^−3i",env:.init()).im,0.001) && SciComplex.evaluate("2^−3^2",env:.init()).re == pow(2,-9))
+        // 一颗键写下几个字，⌫ 一下全撤掉
+        for tool: SciTool in [.table,.complex] {
+            form(tool); for k in [n(5),.key(.add),ten,.key(.back),n(3)] { d.padSend(k) }; try test("撤掉 ×10ˣ 不留下 1",d.panel.form.values[0] == "5+3")
+            form(tool); for k in [n(1),ten,.key(.back)] { d.padSend(k) }; try test("自己敲的 1 不跟着撤",d.panel.form.values[0] == "1")
+            form(tool); for k in [n(2),.key(.e),.key(.back),n(3)] { d.padSend(k) }; try test("撤掉 e 不留下括号",d.panel.form.values[0] == "23")
+        }
+        form(.sheet); d.keyboardKey("="); d.padSend(n(2)); d.keyboardKey("E"); d.padSend(.key(.back)); try test("撤掉列名 E",d.panel.form.values[0] == "=2")
+        d.keyboardKey("E"); d.keyboardKey("3"); d.panel.form.entries["E3"] = "7"; try test("表格里 2E3 是两倍的 E3",try SciSheet(d.panel.form.entries,.init()).values()["A1"]?.d == 14)
+        // 回头改的时候也不能连成别的
+        form(.table); for k: CWAction in [.key(.e),.key(.add),n(1),.key(.left),.key(.left),.key(.left),n(2)] { d.padSend(k) }
+        try test("在 e+1 前面补一个 2",near(try SciEnvironment().value(d.panel.form.values[0]).d,2*exp(1.0)+1))
+        form(.table); d.c.memory.values["A"] = CalcValue(CalcRatio(whole:2)); for k: CWAction in [.key(.call(.sin)),n(3),n(0),.key(.close),.boundary(false),letterA] { d.padSend(k) }
+        try test("在 sin 前面补一个 A",near(try SciEnvironment(angle:.degree,memory:d.c.memory).value(d.panel.form.values[0]).d,1))
+        for s in ["2𝑒","2𝐸"] {                                            // 矩阵和复数是另外两种读法
+            var memory = CalcMemory(); memory.values["E"] = CalcValue(CalcRatio(whole:3)); let env = SciEnvironment(angle:.degree,memory:memory), want = s == "2𝑒" ? 2*exp(1.0) : 6
+            guard case .scalar(let v) = try SciLinearTerm.evaluate(s,env:env,read:{ _ in throw SciLinearTerm.mismatch }) else { throw SciLinearTerm.mismatch }
+            try test("\(s) 三种读法一样",near(v.d,want) && near(try SciComplex.evaluate(s,env:env).re,want) && near(try env.value(s).d,want))
+        }
+        // 三位一分隔的数不是带分数
+        for (s,value) in [("10 000/250",40.0),("1 234 567/100",12345.67),("10 500/250",42),("1 000 000/250",4000),("2 13/27",67.0/27)] { try test(s,near(try SciEnvironment().value(s).d,value)) }
+        try test("复数算式里的带分数",near(try SciComplex.evaluate("1 2/3+2i",env:.init()).re,5.0/3))
+        if case .scalar(let v) = try SciLinearTerm.evaluate("1 2/3",env:.init(),read:{ _ in throw SciLinearTerm.mismatch }) { try test("矩阵算式里的带分数",near(v.d,5.0/3)) }
+        // 粘进格子的数
+        form(.stats); let clock = ContinuousClock.now; d.hear(.paste(Array(repeating:"1 2/3",count:20000).joined(separator:"\n")))
+        try test("一次粘得太多，马上就说",d.panel.error == "一次粘贴的内容过长。" && ContinuousClock.now-clock < .milliseconds(500))
+        for (text,value) in [("1 2/3",5.0/3),("−1 2/3",-5.0/3),("0.1(6)",1.0/6),("2.5 × 10⁻³",0.0025),("5²",25),("1\u{202F}234",1234)] {
+            form(.polynomial); d.hear(.paste(text)); let v = try SciEnvironment(memory:d.c.memory).value(d.panel.form.values[0]).d
+            try test("粘进格子的 "+text,near(v,value))
+        }
+        form(.polynomial); d.hear(.text("1 2/3")); try test("在格子里敲的带分数",near(try SciEnvironment(memory:d.c.memory).value(d.panel.form.values[0]).d,5.0/3))
+        form(.complex); d.hear(.paste("1 2/3")); d.keyboardKey("计算"); try await finish(); try test("复数里也认带分数",near(d.panel.report.complexValue?.number.re ?? 0,5.0/3))
+        form(.stats); d.hear(.paste("1 1/2\n2 1/2")); try test("一列带分数还是原来的数",SciData.split(d.panel.form.values[0]).map { try? SciEnvironment(memory:d.c.memory).value($0).d } == [1.5,2.5])
+        form(.polynomial); d.prefs.comma = true; d.hear(.paste("0,(3)")); try test("逗号后面直接是循环节",near(try SciEnvironment(memory:d.c.memory).value(d.panel.form.values[0]).d,1.0/3))
+        // 走格子
+        form(.stats); try d.panel.form.openGrid(); for (i,k) in [1,2,3].enumerated() { if i > 0 { d.padSend(.key(.down)) }; d.padSend(n(k)) }
+        d.panel.form.closeGrid(); try test("一行行往下填，每一行都留得住",SciData.split(d.panel.form.entries["line0"] ?? "") == ["1","2","3"])
+        form(.stats); try d.panel.form.openGrid(); for (i,k) in [1,2,3].enumerated() { if i > 0 { for _ in d.panel.form.grid!.columns.dropFirst() { d.padHear(.tab(back:false)) }; d.padHear(.tab(back:false)) }; d.padSend(n(k)) }
+        d.panel.form.closeGrid(); try test("Tab 走到底也是添一行",SciData.split(d.panel.form.entries["line0"] ?? "") == ["1","2","3"])
+        form(.stats); try d.panel.form.openGrid(); for _ in 0..<5 { d.padSend(.key(.down)) }; try test("空着的一行不再往下添",d.panel.form.grid?.count == 1)
+        form(.stats); say("10,20"); d.keyboardKey("示例"); try d.panel.form.openGrid(); for _ in 0..<6 { d.padSend(.key(.down)) }; d.keyboardKey("示例")
+        try test("看示例走到了底，还原还是自己的数",d.panel.form.values[0] == "10,20")
+        form(.stats); try d.panel.form.openGrid(); for k in [3,1,2] { d.padSend(n(k)); d.padSend(.key(.down)) }
+        for column in 0..<2 {
+            d.panel.form.focus(column); try d.panel.form.sortColumn(descending:false,env:.init())
+            try test("底下空着一行也能排序",d.panel.form.grid?.count == 4 && d.panel.form.grid?.blank(3) == true)
+        }
+        try test("排好的顺序",d.panel.form.grid?.row(0).first == "1" && d.panel.form.grid?.row(2).first == "3")
+        form(.stats); try d.panel.form.openGrid(); var seen = [Int](); for _ in 0..<4 { d.padSend(.ok); seen.append(d.panel.form.selected) }; try test("空着的一行里 OK 来回走",seen == [1,0,1,0])
+        form(.binomialPD); say(Array(repeating:"1",count:45).joined(separator:",")); try d.panel.form.openGrid(); d.panel.form.focus(44); d.padSend(n(5)); d.padSend(.key(.down)); let limit = d.panel.error
+        d.padSend(n(7)); d.hear(.text("7")); d.hear(.paste("7")); try test("行数满了，接着敲的数不接到最后一格后面",limit != nil && d.panel.error == limit && d.panel.form.values[44] == "5")
+        d.padSend(.key(.back)); d.padSend(n(6)); try test("退一格就又能写",d.panel.error == nil && d.panel.form.values[44] == "6")
+        form(.complex); d.padSend(n(1)); for k: CWAction in [.key(.down),.key(.up)] { try test("只有一格，上下键淡着",!d.padTakes(k)) }
+        d.padHear(.tab(back:false)); d.padSend(n(2)); try test("只有一格，按 Tab 接着写",d.panel.form.values[0] == "12")
+        form(.matrix); let groups = d.panel.form.layout.groups
+        if groups.count > 1, groups[0].columns > 1 { d.panel.form.focus(groups[0].fields.count-1); d.padSend(.key(.down)); let at = d.panel.form.selected; d.padSend(.key(.up)); try test("换到下一组再回来，还是原来那格",at >= groups[0].fields.count && d.panel.form.selected == groups[0].fields.count-1) }
+        // 结果开着的时候
+        restart(); say("5+6"); d.go(.form(.complex)); d.panel.form.clearData(); say("3+4i"); d.keyboardKey("计算"); try await finish(); let was = d.c.ans?.d
+        d.go(.memory); d.register("B"); try test("从结果点开变量再存，存的是这份结果",d.c.memory.complexValues["B"]?.number.im == 4 && d.c.ans?.d == was)
+        d.padSend(.key(.clear)); try test("AC 收到结果为止",d.panel.page == .result)
+        restart(); say("9*11"); d.hear(.enter); say("5+6"); d.go(.form(.polynomial)); d.panel.form.clearData(); for (i,s) in ["1","-5","6"].enumerated() { d.panel.form.focus(i); say(s) }
+        d.keyboardKey("计算"); try await finish(); d.go(.memory); d.c.memory.values["B"] = nil; d.register("B"); try test("两个根没有哪一个就是答案，不拿别的数顶替",d.c.memory.values["B"] == nil && d.panel.error != nil)
+        form(.polynomial); for (i,s) in ["1","0","1"].enumerated() { d.panel.form.focus(i); say(s) }
+        d.change(.degree); d.keyboardKey("计算"); try await finish(); d.press(.angle)
+        try test("复根的单位跟着算的时候",d.panel.report.equationRoots.values.first?.angle == .degree && d.c.angle == .radian); d.press(.angle)
+        form(.complex); d.go(.cw(.setting(.polar))); if let i = d.currentOptions.firstIndex(where:{ if case .setting(.polar,true) = $0.action { true } else { false } }) { d.choose(i) }
+        try test("复数格式改成极坐标，底下那张表单也跟着改",d.prefs.polar && d.panel.stack.contains(.form(.complex)) && d.panel.form.choice("polarResult") == 1 || d.panel.isForm && d.panel.form.choice("polarResult") == 1)
+        // 算式这一屏
+        restart(); d.prefs.manual = true; say("8/12"); d.hear(.enter); d.go(.cw(.factor)); d.factorKey("5"); d.factorKey("EXE"); let wrong = d.panel.error
+        d.factorKey("AC"); d.factorKey("4"); d.factorKey("EXE"); try test("填错一次公因数，再填对的照样约",wrong != nil && d.panel.page == .keys && d.output?.hasPrefix("2/3") == true)
+        restart(); d.editExpression(function:.fx); d.press(.variable("A")); d.press(.call(.cos)); d.press(.variable("x")); d.saveField()
+        d.go(.form(.table)); d.go(.keys); d.c.memory.values["A"] = CalcValue(CalcRatio(whole:2)); d.change(.degree)
+        let text = try d.c.memory.functions[.fx]?.formulaText() ?? ""
+        try test("A cos(x) 写成字再读回来还是 A cos(x)",near(try SciEnvironment(angle:.degree,memory:d.c.memory).function(text).value(60).d,1))
+        restart(); say("5->A"); d.hear(.enter); try test("一颗一颗敲 -> 是存进变量",a.d == 5)
+        restart(); d.c.setVerification(true); say("1<=2"); d.hear(.enter); try test("敲 <= 是小于等于",d.c.line.row.contains(.sign(.cw(.relation(.atMost)))) && d.c.say == nil)
+        restart(); d.prefs.comma = true; say("0,5+1"); d.hear(.enter); try test("小数点设成逗号，敲逗号就是小数点",d.c.now?.value.d == 1.5)
+        say("log(2,8)"); d.hear(.enter); try test("括号里的逗号还是分隔",d.c.now?.value.d == 3)
+        restart(); d.prefs.comma = true; d.change(.degree); say("log(sin(0,5),8)"); d.hear(.enter)
+        try test("套在里面的 sin(0,5) 是小数",near(d.c.now?.value.d ?? 0,log(8)/log(sin(0.5 * .pi/180))))
+        restart(); say("1+1"); d.hear(.enter); say("2+3"); d.hear(.enter); d.hear(.escape); d.hear(.up); d.hear(.up); d.hear(.copy)
+        try test("翻到哪一条，复制哪一条",CalcClip.text == "2")
+        restart(); d.prefs.second = false; d.go(.cw(.tools)); d.padHear(.text("s")); d.padHear(.text("i")); d.padHear(.text("n")); try test("菜单开着敲 sin 就写算式",d.panel.page == .keys)
+        restart(); d.editExpression(variable:"A"); d.hear(.text("5")); d.hear(.text("?")); d.saveField(); try test("敲了不认得的字，说过一声就能存",d.editing == nil && a.d == 5)
+        restart(); d.prefs.second = true
     }
 }

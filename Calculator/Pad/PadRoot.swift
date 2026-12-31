@@ -14,7 +14,7 @@ struct PadRoot: View {
                         .offset(x:plan.screen.minX,y:plan.screen.minY)
                     // 每颗键四周自带一圈空，往外让出这一圈，外沿的键才跟纸边对齐
                     let deck = plan.deck.insetBy(dx:-2.5*plan.key,dy:-2.5*plan.key)
-                    CWDeck(desk:desk,wide:deck.width,height:deck.height,u:plan.key,flat:false,
+                    CWDeck(desk:desk,wide:deck.width,height:deck.height,u:min(plan.key,deck.height*0.097/32.1),flat:false,
                            send:{ desk.padSend($0) },live:{ desk.padTakes($0) })
                         .offset(x:deck.minX,y:deck.minY)
                 }

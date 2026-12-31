@@ -51,16 +51,18 @@ struct SciInput: View {
                                 .foregroundStyle(Ink.grey).fixedSize(horizontal:false,vertical:true).padding(.horizontal,4*u)
                                 .frame(maxWidth:.infinity,alignment:.leading)
                         }
-                        ForEach(form.groups.indices,id:\.self) { i in
-                            let group = form.groups[i]
-                            if !group.title.isEmpty {
-                                Text(group.title).font(Ink.font(13*u,nil,.semibold)).foregroundStyle(Ink.grey).padding(.leading,4*u)
+                        ForEach(form.groups.indices.map { "g\($0)" },id:\.self) { name in     // 组号和格号不能是同一个数，不然滚不到头几格
+                            let i = Int(name.dropFirst())!, group = form.groups[i]
+                            VStack(alignment:.leading,spacing:5*u) {
+                                if !group.title.isEmpty {
+                                    Text(group.title).font(Ink.font(13*u,nil,.semibold)).foregroundStyle(Ink.grey).padding(.leading,4*u)
+                                }
+                                cells(group,start:form.groups.prefix(i).reduce(0) { $0+$1.fields.count })
                             }
-                            cells(group,start:form.groups.prefix(i).reduce(0) { $0+$1.fields.count })
                         }
                     }.padding(9*u)
-                }.onChange(of:form.selected) { _,next in scroller.scrollTo(next) }
-                    .onGeometryChange(for:CGFloat.self) { $0.size.height } action: { _ in scroller.scrollTo(form.selected) }      // 窗口变矮、底下多出一行提示，正在填的那一格还要露着
+                }.onChange(of:form.selected) { reveal(scroller); DispatchQueue.main.async { reveal(scroller) } }     // 隔得远的格子头一回才排出来，再滚一次才到位
+                    .onGeometryChange(for:CGFloat.self) { $0.size.height } action: { _ in reveal(scroller) }      // 窗口变矮、底下多出一行提示，正在填的那一格还要露着
             }
             if let text = desk.panel.error {
                 Text(desk.tr(text)).font(Ink.font(13*u,nil,.medium)).foregroundStyle(Ink.red)
@@ -85,6 +87,17 @@ struct SciInput: View {
                     }
                 }
             }
+        }
+    }
+    /// 让正在填的那一格露出来。只有一行的组整组露出来：里面的格子没滚到过就还没排出来，单找它找不着
+    private func reveal(_ scroller: ScrollViewProxy) {
+        var start = 0
+        for (i,group) in form.groups.enumerated() {
+            if form.selected < start+group.fields.count {
+                if group.fields.count <= group.columns { scroller.scrollTo("g\(i)") } else { scroller.scrollTo(form.selected) }
+                return
+            }
+            start += group.fields.count
         }
     }
     private var matrixChoices: some View {
@@ -136,8 +149,8 @@ struct SciInput: View {
     private func cells(_ group: SciGroup, start: Int) -> some View {
         let items = Array(repeating:GridItem(.flexible(minimum:0),spacing:4*u),count:group.columns)
         return LazyVGrid(columns:items,spacing:4*u) {
-            ForEach(group.fields.indices,id:\.self) { i in
-                let field = group.fields[i], index = start+i
+            ForEach(start..<start+group.fields.count,id:\.self) { index in      // 用整张表里的号，还没排出来的格子也找得到
+                let field = group.fields[index-start]
                 let raw = form.content(field), on = index == form.selected, single = group.columns == 1
                 Button {
                     desk.stop(); desk.tapped(); desk.panel.error = nil; desk.stored = ""

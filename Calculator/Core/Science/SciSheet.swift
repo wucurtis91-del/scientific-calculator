@@ -124,7 +124,7 @@ struct SciSheet {
                     value = try lookup(Self.label(c,r))
                 }
                 return "(" + value.modeStorageText + ")"
-            }
+            }.replacingOccurrences(of:#"(?<=[0-9.])\s+E(?![A-Za-z])"#,with:"(E)",options:.regularExpression)      // 2 E+3 是变量 E，不是 2E+3
             do {
                 let raw = try env.value(expr)
                 // 常数先固定至十位有效数字，再给引用者使用。公式本身保留完整计算精度。

@@ -43,8 +43,8 @@ import Foundation
         case .form:
             switch action {
             case .back,.ok,.boundary,.approximate,.key(.equals): return true
-            case .key(.up): return !panel.supportsReplay || panel.canGoEarlier
-            case .key(.down): return !panel.supportsReplay || panel.canGoLater
+            case .key(.up): return panel.supportsReplay ? panel.canGoEarlier : climbs
+            case .key(.down): return panel.supportsReplay ? panel.canGoLater : climbs
             case .page(let page): return shelf(page) != nil
             default: return padToken(action) != nil
             }
@@ -114,7 +114,7 @@ import Foundation
     }
     /// AC 一下收掉整串菜单。从表单里点开的选项，收到表单为止，填了一半的数不丢。
     func closeMenu() {
-        if underForm { while !panel.stack.isEmpty && !panel.isForm { back() } }
+        if underForm { while !panel.stack.isEmpty && !panel.isForm && panel.page != .result { back() } }      // 结果上点开的，收到结果为止
         else { go(.keys) }
     }
     private func menuDigit(_ action: CWAction) -> String? {
@@ -134,7 +134,7 @@ import Foundation
         switch action {
         case .back: back()
         case .key(.equals),.approximate: keyboardKey("计算")
-        case .ok: nextCell()
+        case .ok: if hops { nextCell() } else { keyboardKey("计算") }        // 只有一格，没有下一格可去
         case .key(.up): if panel.supportsReplay { stepReplay(-1) } else { stepRow(-1) }
         case .key(.down): if panel.supportsReplay { stepReplay(1) } else { stepRow(1) }
         case .boundary(let after):
@@ -152,7 +152,11 @@ import Foundation
         }
         keyboardKey(by < 0 ? "上一格" : "下一格")
     }
-    /// 上下走一整行。一组走到头，进下一组的头一格。
+    /// 有没有别的格子可去。只有一格的时候重新选中它，接着敲的数会把写好的盖掉
+    private var hops: Bool { panel.form.grid != nil || panel.form.fields.count > 1 }
+    /// 有没有别的行可去。只有一行的表单，上下键淡着
+    private var climbs: Bool { panel.form.grid != nil || panel.form.groups.count > 1 || panel.form.groups.contains { $0.fields.count > $0.columns } }
+    /// 上下走一整行，列不变。一组走到头进下一组，整张表走到头就停。一行行填的数据到底了，添一行
     func stepRow(_ by: Int) {
         let form = panel.form, groups = form.groups
         guard !form.fields.isEmpty else { return }
@@ -161,11 +165,16 @@ import Foundation
         for (i,group) in groups.enumerated() {
             let n = group.fields.count
             guard form.selected < start+n else { start += n; continue }
-            let next = form.selected-start + by*group.columns
-            if (0..<n).contains(next) { panel.form.focus(start+next); return }
-            if by > 0 { panel.form.focus(i+1 < groups.count ? start+n : 0) }
-            else if i > 0 { panel.form.focus(start-groups[i-1].fields.count) }
-            else { panel.form.focus(form.fields.count-(groups.last?.fields.count ?? 1)) }
+            let col = (form.selected-start)%group.columns, next = form.selected-start + by*group.columns
+            if (0..<n).contains(next) { panel.form.focus(start+next) }
+            else if form.grid != nil {
+                if by > 0 { do { try panel.form.extend(column:col) } catch { panel.error = Self.message(error) } }
+            } else if by > 0 {
+                if i+1 < groups.count { panel.form.focus(start+n+min(col,groups[i+1].columns-1,groups[i+1].fields.count-1)) }
+            } else if i > 0 {
+                let above = groups[i-1], row = (above.fields.count-1)/above.columns*above.columns
+                panel.form.focus(start-above.fields.count+min(row+min(col,above.columns-1),above.fields.count-1))
+            }
             return
         }
     }
@@ -184,11 +193,14 @@ import Foundation
         case (.result,.delete): back()
         case (.result,.pageUp): stepReplay(-1)
         case (.result,.pageDown): stepReplay(1)
-        case (.menu,.text(let s)) where !picks && !underForm && !s.isEmpty && s.allSatisfy(\.isNumber): go(.keys); type(s)
+        case (.menu,.text(let s)) where !underForm && writes(s) && !(picks && CWLayout.shortcuts.contains(CWLayout.normalized(s))): go(.keys); type(s)
         default: return hear(k)
         }
         return true
     }
+
+    /// 菜单开着敲 sin、+、( 也是要写算式。编号菜单里的数字和加减归编号
+    private func writes(_ s: String) -> Bool { s.first.map { $0.isLetter || $0.isNumber || "+-−*×/÷.()^√π".contains($0) } ?? false }
 
     // MARK: 表单里这颗键写什么字
 
@@ -216,7 +228,7 @@ import Foundation
             case .clear: return "AC"
             case .left: return "◀"
             case .right: return "▶"
-            case .ans: return linear ? (tool == .matrix ? "MatAns" : "VctAns") : "Ans"
+            case .ans: return "Ans"                                      // MatAns、VctAns 在底下那一排，这颗键写的是印着的字
             case .variable(let name):
                 // 十六进制里 A 到 F 是数位，别的进制里写成 [A] 才是变量。
                 if tool == .base, "ABCDEF".contains(name) { return form.choice("radix") == 1 ? name : "["+name+"]" }
@@ -265,8 +277,9 @@ import Foundation
     var padExtras: [String] {
         let form = panel.form
         let letters = ["A","B","C","D","E","F"]
-        if panel.bank == 2 { return (form.tool == .base ? letters.map { "["+$0+"]" } : letters)+["x","y","z"] }
-        if panel.bank == 1 { return ["abs","exp","f","g"]+(complexField ? ["conj","arg","Re","Im"] : []) }
+        let hex = form.tool == .base && form.choice("radix") == 1
+        if panel.bank == 2 { return (hex ? [] : letters)+(form.tool == .base ? letters.map { "["+$0+"]" } : [])+["x","y","z"] }
+        if panel.bank == 1 { return ["abs","exp","f","g","!","%"]+(complexField ? ["conj","arg","Re","Im"] : []) }
         let id = form.fields.indices.contains(form.selected) ? form.fields[form.selected].id : ""
         switch form.tool {
         case .sheet: return ["A","B","C","D","E","=",":","$","Sum","Mean","Min","Max","填充"]
@@ -274,7 +287,7 @@ import Foundation
         case .polynomial where complexField: return ["i","∠"]
         case .base:
             let words = ["and","or","xor","xnor","not","neg"]
-            return form.choice("radix") == 1 ? ["A","B","C","D","E","F"]+words+["[A]","[B]","[C]","[D]","[E]","[F]"] : words+["d","h","b","o"]
+            return (hex ? letters : [])+words+["d","h","b","o"]          // 十进制里写 h1F，数位在「变量」那一排
         case .matrix where id == "linearExpression": return form.linearNames+["Det","Trn","Identity","Ref","Rref","abs"]
         case .vector where id == "linearExpression": return form.linearNames+["·","UnitV","Angle","abs"]
         case .stats where id == "statExpression" && form.choice("count") == 0: return SciNormal.keys+[","]

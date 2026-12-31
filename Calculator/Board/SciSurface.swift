@@ -180,17 +180,24 @@ struct CWList: View {
                     }
                 }.padding(5*u)
             }
+            .safeAreaInset(edge:.top,spacing:0) { notice }
             .frame(width:wide,height:high).background(Ink.sheet).clipShape(.rect(cornerRadius:14*u))
             .onChange(of:focus) { _,next in
                 withAnimation(still ? nil : Moves.fade(0.1)) { proxy.scrollTo(next) }
             }
             .onAppear { if focus > 0 { proxy.scrollTo(focus,anchor:.center) } }
             .onChange(of:high) { if focus > 0 { proxy.scrollTo(focus) } }      // 窗口拖矮了，选中的那一条还要露着
+            .onChange(of:desk.panel.error ?? desk.stored) { DispatchQueue.main.async { proxy.scrollTo(desk.currentIndex) } }    // 上面多了一行字，别把选中的那条盖住
+        }
+    }
+    /// 存好了、出错了，钉在最上面。跟着列表滚的话，在底下按「存入」就看不见
+    @ViewBuilder private var notice: some View {
+        if let text = desk.panel.error ?? (desk.stored.isEmpty ? nil : desk.stored) {
+            Text(desk.tr(text)).font(Ink.font(13*u,nil,.medium)).foregroundStyle(desk.panel.error == nil ? Ink.grey : Ink.red)
+                .padding(.horizontal,15*u).padding(.vertical,8*u).frame(maxWidth:.infinity,alignment:.leading).background(Ink.sheet)
         }
     }
     @ViewBuilder private var legend: some View {
-        if let error = desk.panel.error { Text(desk.tr(error)).foregroundStyle(Ink.red).padding(10*u) }
-        if !desk.stored.isEmpty { detail(desk.stored) }
         switch page {
         case .cw(.confirm(let what)): detail(desk.tr(what.detail))
         case .memory: detail(desk.tr(desk.editing == nil ? "选中变量可赋值、调用或编辑。" : "插入变量"))
@@ -228,7 +235,7 @@ struct CWList: View {
                 .accessibilityLabel(page == .memory ? desk.tr("变量")+" "+name : name)
                 .accessibilityValue(desk.tr(item.detail)).accessibilityAddTraits(item.selected ? .isSelected : [])
             if page == .memory && desk.editing == nil {
-                Button { CalcClicks.key(.shift); desk.register(item.name) } label: {
+                Button { CalcClicks.key(.shift); desk.currentIndex = i; desk.register(item.name) } label: {
                     Text(desk.tr("存入")).font(Ink.font(13*u,nil,.semibold)).foregroundStyle(Ink.pen)
                         .frame(width:54*u,height:44*u).contentShape(.rect)
                 }.firstClick().accessibilityLabel(desk.tr("存入")+" "+name)

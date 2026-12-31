@@ -88,13 +88,16 @@ import SwiftUI
         tapped()
     }
     func register(_ name: String) {
-        if panel.page != .result && c.now == nil && !c.line.empty {
+        let over = panel.page == .result || panel.stack.contains(.result)  // 从结果上点开设置再存，存的还是这份结果，不是底下那一行
+        if !over && c.now == nil && !c.line.empty {
             c.press(.equals)
             guard c.now != nil else { panel.error = c.say ?? "先算一个数，再把结果存进变量。"; return }
         }
         do {
-            if panel.page == .result, let z = panel.report.complexValue {
-                c.memory.store(z,in:name)
+            if over {
+                if let z = panel.report.complexValue { c.memory.store(z,in:name) }
+                else if let v = panel.report.ans { c.memory.values[name] = v }
+                else { panel.error = "请在结果里点要存的那个数。"; return }      // 几个根、一张表，没有哪一个就是答案
             } else { try c.storeAnswer(in:name) }
             stored = name + " = " + prefs.registerText(name,in:c.memory)
             panel.error = nil; tapped()
@@ -110,10 +113,18 @@ import SwiftUI
     }
     func keyboardKey(_ key: String) {
         guard panel.isForm else { return }
+        if gridFull, !["下一格","上一格","计算","示例","函数","字母","数字","清除","填充","◀","▶","⌫","AC"].contains(key) { tapped(); return }
         stop(); panel.error = nil; stored = ""; tapped()
         switch key {
-        case "下一格": panel.form.advance()
-        case "上一格": panel.form.advance(-1)
+        case "⌫":
+            // ×10ˣ 一颗键写下几个字，撤的时候一起撤
+            let form = panel.form
+            guard form.tool != .base, form.fields.indices.contains(form.selected) else { panel.form.edit(key); return }
+            let before = form.content(form.fields[form.selected]).prefix(form.offset)
+            for _ in 0..<(before.hasSuffix(" 1E") ? 3 : form.tool == .sheet && before.hasSuffix(" E") ? 2 : 1) { panel.form.edit(key) }
+        case "下一格","上一格":
+            do { try panel.form.hop(key == "下一格" ? 1 : -1) }
+            catch { panel.error = Self.message(error) }
         case "计算": run()
         case "示例": panel.form.toggleExample(); panel.bank = 0
         case "函数": panel.bank = 1
@@ -128,9 +139,26 @@ import SwiftUI
             let group = ["sin","cos","tan","ln","log","abs","exp","f","g","conj","arg","Re","Im","Sum","Mean","Max","Min","not","neg"]
             let logic = ["or","and","xor","xnor"]
             let inserted = edit[key] ?? (group.contains(key) ? key+"(" : logic.contains(key) ? " "+key+" " : key)
-            panel.form.edit(inserted)
+            panel.form.edit(fitted(key) ?? inserted)
             if panel.bank == 1 && !["◀","▶","⌫","AC"].contains(key)
                 || panel.form.tool == .sheet && ["f","g"].contains(key) { panel.bank = 0 }
+        }
+    }
+    /// 数据的行数满了还往下走，话还亮着。这时接着敲的数不收，不然就接到最后一格后面去了。动一动光标、删一个字，又能写
+    var gridFull: Bool { panel.error != nil && panel.error == panel.form.grid?.full }
+    /// 格子收的是字，挨在一起会被读成别的：2e+1 成了 20，括号后面接 E3 又读不通
+    private func fitted(_ key: String) -> String? {
+        let form = panel.form
+        guard form.tool != .base, form.fields.indices.contains(form.selected) else { return nil }
+        let before = form.replace ? "" : String(form.content(form.fields[form.selected]).prefix(form.offset))
+        let digit = before.last.map { "0123456789.".contains($0) } ?? false, sheet = form.tool == .sheet
+        switch key {
+        case "×10ˣ":
+            let cell = sheet && before.range(of:#"[A-E]\$?[0-9]+$"#,options:.regularExpression) != nil
+            return digit && !cell ? "E" : " 1E"                          // 8÷(1+1) 1E3：跟主屏一样，先跟前面那个数结合
+        case "e": return "𝑒"
+        case "E": return !sheet ? "𝐸" : digit ? " E" : nil               // 表格里 E 是一列的名字，2 E3 是两倍的 E3 那一格
+        default: return nil
         }
     }
     static func message(_ error: Error) -> String {
@@ -173,12 +201,28 @@ import SwiftUI
     func copyReport() { CalcClip.copy(reportText) }
     /// 小数点设成逗号时，复制出去的 0,125 粘回来还是 0.125。只认整段就是一个数的
     func plain(_ text: String) -> String {
-        guard prefs.comma, text.range(of:#"^\s*[−-]?[0-9][0-9\s]*,[0-9]+(\([0-9]+\))?(\s*×\s*10[⁻⁰¹²³⁴-⁹]+)?\s*$"#,options:.regularExpression) != nil else { return text }
+        guard prefs.comma, text.range(of:#"^\s*[−-]?([0-9][0-9\s]*°\s*[0-9]+\s*′\s*)?[0-9][0-9\s]*,([0-9]+(\([0-9]+\))?|\([0-9]+\))″?(\s*×\s*10[⁻⁰¹²³⁴-⁹]+)?\s*$"#,options:.regularExpression) != nil else { return text }
         return text.filter { !$0.isWhitespace }.replacingOccurrences(of:",",with:".")
     }
+    /// 粘进格子的一个数。循环小数、小字的次方照字读会变成别的数，换成格子认的写法
+    private func readable(_ cell: String) -> String {
+        guard panel.form.tool != .base else { return plain(cell) }
+        if let v = CalcClip.long(cell) { return "("+v.modeStorageText+")" }
+        var s = plain(cell).replacingOccurrences(of:"(?<=[0-9])\u{202F}(?=[0-9]{3})",with:"",options:.regularExpression)
+        let cycle = #"^\s*([−-]?)([0-9]+\.[0-9]*)\(([0-9]+)\)\s*$"#
+        if s.range(of:cycle,options:.regularExpression) != nil,
+           let v = try? SciEnvironment(angle:c.angle,memory:c.memory,ans:c.ans).value(s.replacingOccurrences(of:cycle,with:"$1rep($2,$3)",options:.regularExpression)) { return "("+v.modeStorageText+")" }
+        if let small = s.range(of:"(?<=[0-9])[⁻⁺]?[⁰¹²³⁴-⁹]+\\s*$",options:.regularExpression) {
+            let digits = Array("⁰¹²³⁴⁵⁶⁷⁸⁹")
+            s.replaceSubrange(small,with:"^("+s[small].filter { !$0.isWhitespace }.map { ch in digits.firstIndex(of:ch).map(String.init) ?? (ch == "⁻" ? "-" : "") }.joined()+")")
+        }
+        return s
+    }
     func pasteFields(_ text: String) {
+        if gridFull { return }
         stop(); panel.error = nil; stored = ""
-        let text = prefs.comma ? text.split(omittingEmptySubsequences:false,whereSeparator:\.isNewline).map { $0.components(separatedBy:"\t").map(plain).joined(separator:"\t") }.joined(separator:"\n") : text
+        guard text.count <= 4096 else { panel.error = "一次粘贴的内容过长。"; return }      // 先看长短，几万行挨个改写会卡住
+        let text = text.split(omittingEmptySubsequences:false,whereSeparator:\.isNewline).map { $0.components(separatedBy:"\t").map(readable).joined(separator:"\t") }.joined(separator:"\n")
         let rows = text.split(whereSeparator:\.isNewline).map { $0.components(separatedBy:"\t") }
         guard text.count <= 4096 else { panel.error = "一次粘贴的内容过长。"; return }
         do { if try panel.form.pasteGrid(text) { return } }

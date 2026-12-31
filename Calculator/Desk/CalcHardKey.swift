@@ -52,6 +52,10 @@ enum CalcHardKey: Equatable {
         case .undo: undoKey()
         case .paste(let s): paste(s)
         case .copy:
+            if let i = browse, c.past.indices.contains(i) {              // 正翻着哪一条，复制的就是哪一条
+                let old = c.past[i]
+                CalcClip.copy(old.rendered(style:panel.preferred,options:prefs,digits:panel.digits),old.value); return true
+            }
             guard let text = output else { return false }
             CalcClip.copy(text,c.now?.value)
         case .escape:                                                    // 头一下清这一行，已经空了就不收
@@ -78,6 +82,7 @@ enum CalcHardKey: Equatable {
         case .paste(let s): pasteFields(s)
         case .text(let s):
             guard printable(s) else { return false }
+            if gridFull { return true }
             stop(); panel.error = nil; stored = ""; panel.form.insert(s)
         case .copy,.undo,.pageUp,.pageDown: return false
         }

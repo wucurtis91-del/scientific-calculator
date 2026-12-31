@@ -103,7 +103,7 @@ import SwiftUI
         switch key {
         case "AC":
             if panel.stack.contains(where:{ if case .form = $0 { true } else { false } }) {
-                while !panel.stack.isEmpty && !panel.isForm { back() }
+                while !panel.stack.isEmpty && !panel.isForm && panel.page != .result { back() }
             } else { go(.keys) }
             menuKeys = false
         case "↩": back()
@@ -291,7 +291,10 @@ import SwiftUI
         case .contrast(let n): prefs.contrast = n; back()
         case .english(let value): prefs.english = value; back()
         case .layout(let isII): menuKeys = false; prefs.second = isII; go(.keys)
-        case .setting(let flag,let value): prefs[keyPath:flag.path] = value; back()
+        case .setting(let flag,let value):
+            prefs[keyPath:flag.path] = value
+            if flag == .polar, panel.stack.contains(where:{ if case .form = $0 { true } else { false } }) { panel.form.setPolar(value) }   // 底下那张表也跟着改
+            back()
         default: break
         }
     }
@@ -302,9 +305,10 @@ import SwiftUI
         case "AC": factor = ""
         case "EXE":
             guard let f = Int64(factor), f > 1 else { panel.error = "填大于 1 的公因数。"; return }
+            c.acknowledge()                                              // 上回填错的那句已经看过了，留着会把这回也拦下
             if c.now == nil { c.press(.equals) }
             if c.say == nil { c.simplify(by:f) }
-            if let issue = c.say { panel.error = issue; return }
+            if let issue = c.say { c.acknowledge(); panel.error = issue; return }
             panel.format = .standard; go(.keys)
         default: if factor.count < 10, s.count == 1, Int(s) != nil { factor += s }
         }

@@ -34,6 +34,7 @@ struct SciDataGrid: Sendable {
     let columns: [SciField], limit: Int
     private(set) var fields: [SciField] = []
     var contents: [String:String] = [:]
+    var full: String?                                                    // 行数满了还往下走过，当时说的那句话
     var groups: [SciGroup] { [.init(title:"",columns:columns.count,fields:fields)] }
     var count: Int { fields.count/columns.count }
 
@@ -79,7 +80,9 @@ struct SciDataGrid: Sendable {
     mutating func sort(column: Int, descending: Bool, env: SciEnvironment) throws {
         guard columns.indices.contains(column) else { throw CalcWoe(say:"请先选择一列。") }
         var tuples = [(n:Int, x:CalcValue, cells:[String])]()
-        for i in 0..<count {
+        var filled = count
+        while filled > 1, blank(filled-1) { filled -= 1 }                // 底下还没填的行不参加排序
+        for i in 0..<filled {
             let cells = row(i)
             let value = cells[column].isEmpty && columns[column].id == "freq" ? "1" : cells[column]
             guard let x = try? env.value(value) else { throw CalcWoe(say:"第 \(i+1) 行没有可排序的值。") }
@@ -92,9 +95,11 @@ struct SciDataGrid: Sendable {
         }
         for (i,t) in tuples.enumerated() { update(t.cells,at:i) }
     }
+    /// 这一行还没填。频数自己带着 1，不算填过
+    func blank(_ i: Int) -> Bool { zip(columns,row(i)).allSatisfy { f,v in v.isEmpty || f.id == "freq" && v == "1" } }
     func write(into entries: inout [String:String]) {
         var n = count
-        while n > 0, zip(columns,row(n-1)).allSatisfy({ f,v in v.isEmpty || f.id == "freq" && v == "1" }) { n -= 1 }
+        while n > 0, blank(n-1) { n -= 1 }
         for (j,column) in columns.enumerated() {
             var data = (0..<n).map { contents[fields[$0*columns.count+j].id] ?? "" }
             if data.allSatisfy(\.isEmpty) { entries[column.id] = ""; continue }
@@ -188,6 +193,21 @@ extension SciForm {
         try data.insert(at,blank:atEnd)
         grid = data; changed()
         focus(at*data.columns.count)
+    }
+    /// 下一格、上一格。一行行填数据的时候，到底了就添一行；绕回头一行，接着填的数会把它盖掉。只有一格就留在原处，接着写
+    mutating func hop(_ by: Int) throws {
+        if let data = grid, !fields.indices.contains(selected+by) {
+            guard by > 0 else { return }
+            if data.blank(data.count-1) { focus((data.count-1)*data.columns.count) }      // 这一行还空着，回到它的头一格
+            else { try extend(column:0) }
+        } else if fields.count > 1 { advance(by) }
+    }
+    /// 在最后一行往下走。这一行还空着就不添
+    mutating func extend(column: Int) throws {
+        guard var data = grid, !data.blank(data.count-1) else { return }
+        do { try data.insert(data.count,blank:true) } catch { grid?.full = (error as? CalcWoe)?.say; throw error }
+        grid = data                                                      // 只是走到底，没有改数，还原照样留着
+        focus((data.count-1)*data.columns.count+column)
     }
     mutating func removeRow() {
         guard var data = grid else { return }

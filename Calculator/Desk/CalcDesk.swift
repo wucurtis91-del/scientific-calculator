@@ -99,7 +99,7 @@ import SwiftUI
     func place(_ s: CalcSpot) { if calculation != nil { stop() }; browse = nil; c.place(s) }
     func recall(_ p: Calculator.Past) { if calculation != nil { stop() }; undo = c; freshLine(); c.recall(p); taps += 1 }
     func take(_ v: CalcValue) { if calculation != nil { stop() }; undo = c; freshLine(); c.take(v); taps += 1 }
-    func type(_ s: String) { guard !sleeping else { return }; if calculation != nil { stop() }; undo = c; freshLine(); c.type(s) }
+    func type(_ s: String) { guard !sleeping else { return }; if calculation != nil { stop() }; undo = c; freshLine(); c.type(prefs.comma && s == "," && !c.listing ? "." : s) }
     func paste(_ s: String) { guard !sleeping else { return }; if let v = CalcClip.long(s) { take(v); return }; if calculation != nil { stop() }; undo = c; freshLine(); c.paste(plain(s)) }
 
 }

@@ -799,6 +799,7 @@ enum CWLanguage {
         "格子地址应在 A1 到 E45 之间。": "Use a cell address from A1 to E45.",
         "范围请从左上角写到右下角。": "Enter the range from top left to bottom right.",
         "请先选择有内容的格子。": "Select a nonempty cell first.",
+        "请在结果里点要存的那个数。": "Choose the value to store in the result.",
         "终点应在所选格子的右边或下方。": "Choose an end cell to the right or below.",
         "请先填入要复制的值或公式。": "Enter the value or formula to copy first.",
         "线性": "Linear",

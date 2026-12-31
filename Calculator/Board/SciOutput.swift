@@ -10,7 +10,8 @@ struct SciOutput: View {
     @State private var kept: String?                                     // 复制走的是哪一份，再掷一次骰子就不算复制过
     private var copied: Bool { kept != nil && kept == desk.reportText }
     var body: some View {
-        VStack(spacing:5*u) {
+        let rows = report.rows                                           // 按 ON 会当场清掉结果，退场那几帧还在照下标取，得拿着这一份
+        return VStack(spacing:5*u) {
             VStack(alignment:.leading,spacing:0) {
                 if desk.panel.supportsReplay { replayBar }
                 if !report.note.isEmpty {
@@ -22,8 +23,8 @@ struct SciOutput: View {
                 else {
                     ScrollView {
                         VStack(alignment:.leading,spacing:0) {
-                            ForEach(report.rows.indices,id:\.self) { i in
-                                let row = report.rows[i]
+                            ForEach(rows.indices,id:\.self) { i in
+                                let row = rows[i]
                                 HStack(alignment:.firstTextBaseline,spacing:8*u) {
                                     if let name = row.first {
                                         Text(desk.tr(name.text)).font(Ink.font(16*u,Ink.exam)).foregroundStyle(Ink.grey)
@@ -90,7 +91,7 @@ struct SciOutput: View {
 
     private var rootFormat: some View {
         HStack(spacing:8*u) {
-            Text(desk.tr("复数结果")+" · "+desk.c.angle.rawValue)
+            Text(desk.tr("复数结果")+" · "+(report.equationRoots.values.first?.angle ?? desk.c.angle).rawValue)
                 .font(Ink.font(13*u,nil,.medium)).foregroundStyle(Ink.grey).lineLimit(1).minimumScaleFactor(0.75)
             Spacer(minLength:0)
             PaperTabs(tabs:[.init(id:false,name:"a + bi"),.init(id:true,name:"r∠θ")],on:report.polarRoots,u:u) { to in desk.panel.showRoots(polar:to); desk.tapped() }
@@ -112,21 +113,22 @@ struct SciOutput: View {
         }.fixedSize().accessibilityLabel((report.rows[index].first?.text ?? "")+" "+desk.tr("存入变量"))
     }
     private var table: some View {
-        let width = (wide-16*u)/CGFloat(max(1,max(report.header.count,report.rows.first?.count ?? 0)))
+        let header = report.header, rows = report.rows
+        let width = (wide-16*u)/CGFloat(max(1,max(header.count,rows.first?.count ?? 0)))
         return ScrollView([.horizontal,.vertical]) {
             Grid(horizontalSpacing:0,verticalSpacing:0) {
-                if !report.header.isEmpty {
+                if !header.isEmpty {
                     GridRow {
-                        ForEach(report.header.indices,id:\.self) { i in
-                            Text(desk.tr(report.header[i])).font(Ink.font(14*u,nil,.semibold)).foregroundStyle(Ink.grey)
+                        ForEach(header.indices,id:\.self) { i in
+                            Text(desk.tr(header[i])).font(Ink.font(14*u,nil,.semibold)).foregroundStyle(Ink.grey)
                                 .frame(minWidth:width,minHeight:40*u)
                         }
                     }
                 }
-                ForEach(report.rows.indices,id:\.self) { i in
+                ForEach(rows.indices,id:\.self) { i in
                     GridRow {
-                        ForEach(report.rows[i].indices,id:\.self) { j in
-                            cell(report.rows[i][j],false).padding(.horizontal,5*u).frame(minWidth:width,minHeight:40*u)
+                        ForEach(rows[i].indices,id:\.self) { j in
+                            cell(rows[i][j],false).padding(.horizontal,5*u).frame(minWidth:width,minHeight:40*u)
                         }
                     }
                 }

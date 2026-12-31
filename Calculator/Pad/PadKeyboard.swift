@@ -43,7 +43,7 @@ struct PadEar: UIViewRepresentable {
         }
         @objc private func undoStroke() { desk.padHear(.undo) }
         @objc private func home() { if !desk.sleeping { desk.perform(.page(.home)) } }
-        @objc private func turnAngle() { desk.press(.angle) }
+        @objc private func turnAngle() { if desk.panel.page != .result { desk.press(.angle) } }          // 结果是按原来的单位算的，不能只换标签
 
         override func pressesBegan(_ presses: Set<UIPress>,with event: UIPressesEvent?) {
             let rest = presses.filter { press in
@@ -63,7 +63,7 @@ struct PadEar: UIViewRepresentable {
         // ⌘C、⌘V 和菜单栏的「编辑」走这里。用户自己按的粘贴，系统不会再问一遍。
         override func canPerformAction(_ action: Selector,withSender sender: Any?) -> Bool {
             switch action {
-            case #selector(copy(_:)): desk.panel.page == .result || desk.panel.page == .keys && desk.output != nil
+            case #selector(copy(_:)): desk.panel.page == .result || desk.panel.page == .keys && (desk.output != nil || desk.browse != nil)
             case #selector(paste(_:)): !desk.sleeping && (desk.panel.page == .keys || desk.panel.isForm) && CalcClip.any
             default: super.canPerformAction(action,withSender:sender)
             }

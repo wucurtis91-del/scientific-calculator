@@ -76,11 +76,14 @@ struct PadPaper: View {
         }
     }
     private func other(_ n: Calculator.Past) -> MathTree? {
-        guard n.extra == .normal, !desk.prefs.io.linear, desk.engShift == 0, let shown = desk.output else { return nil }
-        guard let exact = n.value.cwExact, exact != n.value.plain, [.standard,.decimal].contains(desk.panel.format) else { return nil }
-        // 小数可能写成 1 × 10⁻³ 或 0,001，不能拿字去比
-        if n.flat || desk.panel.format == .decimal || desk.prefs.io.decimal && !desk.forceExact { return n.value.tree(cw:true) }
-        return shown == desk.prefs.tokens(exact) ? .txt(desk.prefs.tokens(n.value.plain),"n") : nil
+        guard n.extra == .normal, !desk.prefs.io.linear, desk.engShift == 0, let shown = desk.output,
+              [.standard,.decimal].contains(desk.panel.format), let exact = n.value.cwExact else { return nil }
+        // 跟 flipOutput 走同一条路：现在是小数就换回精确值，是精确值就换成平常用的那种小数
+        let back = n.flat || desk.panel.format != .standard || desk.prefs.io.decimal && !desk.forceExact
+        var p = n, options = desk.prefs
+        if back { p.flat = false; options.io = .math; options.symbols = false }
+        let text = p.rendered(style:back ? .standard : desk.panel.preferred == .standard ? .decimal : desk.panel.preferred,options:options,digits:desk.panel.digits)
+        return text == shown ? nil : text == exact ? n.value.tree(cw:true) : .txt(text,"n")
     }
     @ViewBuilder private var menu: some View {
         if let text = desk.output {

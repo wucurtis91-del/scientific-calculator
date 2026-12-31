@@ -99,7 +99,7 @@ extension SciComplex {
     }
 
     static func read(_ text: String, env: SciEnvironment, allowEnd: Bool = true) throws -> SciComplexValue {
-        var p = try SciTokens(text,postfixPowers:true)
+        var p = try SciTokens(Calculator.cellText(text),postfixPowers:true)
         var depth = 0
         func evaluate(_ name: String,_ input: SciComplexValue,_ second: SciComplexValue?) throws -> SciComplexValue {
             let z = input.number, v = second?.number ?? z
@@ -136,11 +136,13 @@ extension SciComplex {
             guard depth <= 48 else { throw CalcWoe(say:"算式嵌套过深，请拆开计算。") }
             defer { depth -= 1 }
             var a: SciComplexValue
-            if p.pop("-") { a = try expression(4).negated }
-            else if p.pop("+") { a = try expression(4) }
+            if p.pop("-") { a = try expression(max(4,minLevel)).negated }   // 10^−3i 的指数到 3 为止
+            else if p.pop("+") { a = try expression(max(4,minLevel)) }
             else if p.pop("(") { a = try expression(); try p.close(allowEnd:allowEnd) }
             else if p.pop("√") { a = try expression(6).squareRoot() }
             else if p.pop("π") || p.word("pi") { a = .init(.pi) }
+            else if p.pop("𝑒") { a = .init(.e) }
+            else if p.pop("𝐸") { a = env.memory.complexValues["E"] ?? .init(env.memory.read("E")) }
             else if !p.starts("im",foldCase:true), p.word("i") { a = .init(.init(.zero),.init(.one)) }
             else if p.word("ans") {
                 if let answer = env.memory.complexAns { a = answer }

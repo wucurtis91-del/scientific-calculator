@@ -3,10 +3,11 @@ import Foundation
 // 一个解绑定一行。切换显示或存入变量始终取求解时的数值，不重新求值系数或解析舍入后的文字。
 struct SciEquationRoot: Sendable {
     let value: CalcComplex
+    let angle: CalcAngle                                                 // 辐角是按这个单位写的，后来换了单位也不变
     private let polarText: String
 
     init(_ value: CalcComplex, angle: CalcAngle) {
-        self.value = value
+        self.value = value; self.angle = angle
         let radius = (try? value.magnitude().label) ?? sciText(value.number.radius)
         polarText = radius+" ∠ "+sciText(angle.units(value.number.principalArgument))
     }

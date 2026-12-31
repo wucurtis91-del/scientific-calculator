@@ -52,7 +52,7 @@ enum SciLinearTerm {
     }
 
     static func evaluate(_ text: String, env: SciEnvironment, read: (String) throws -> Self) throws -> Self {
-        var p = try SciTokens(text.replacingOccurrences(of:"⁻¹",with:"^(-1)")
+        var p = try SciTokens(Calculator.cellText(text).replacingOccurrences(of:"⁻¹",with:"^(-1)")
             .replacingOccurrences(of:"•",with:"·").replacingOccurrences(of:"⋅",with:"·"))
         var depth = 0
         let registers = ["MatAns","VctAns","MatA","MatB","MatC","MatD","VctA","VctB","VctC","VctD"]
@@ -71,6 +71,8 @@ enum SciLinearTerm {
                 p.index += key.count
                 a = try read(key)
             } else if p.pop("π") || p.word("pi") { a = .scalar(.pi) }
+            else if p.pop("𝑒") { a = .scalar(.e) }
+            else if p.pop("𝐸") { a = try .scalar(env.memory.realValue("E")) }
             else if p.word("ans") {
                 a = try .scalar(env.memory.realAnswer(env.ans))
             } else if let c = p.next, c.isLetter || c == "√" {

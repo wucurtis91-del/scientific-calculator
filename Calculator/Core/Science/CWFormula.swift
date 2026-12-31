@@ -63,7 +63,8 @@ extension CalcRow {
                 case .pi: text += "π"
                 case .e: text += "(e)"
                 case .ans: text += "Ans"
-                case .variable(let name): text += name == "E" ? "(E)" : name
+                // E 会被读成科学记数法，A 后面跟着 cos( 会被读成反余弦
+                case .variable(let name): text += name == "E" || name == "A" && i+1 < count && self[i+1].called ? "("+name+")" : name
                 case .factorial: text += "!"
                 case .percent: text += "%"
                 case .nPr: text += " npr "
@@ -106,6 +107,8 @@ extension CalcRow {
         return pieces.joined()
     }
 }
+
+private extension CalcAtom { var called: Bool { if case .call = self { true } else { false } } }
 
 extension CalcMemory {
     /// 两个定义互相引用时，保留提交前的两个函数。

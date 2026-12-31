@@ -1,20 +1,31 @@
 import SwiftUI
 
-/// 点哪里，光标就去哪里；iPad 上笔尖靠近还没碰到屏幕，先有一个浅色的光标跟着，笔点下去就落在那儿。
+/// 点哪里，光标就去哪里；按住再滑，光标跟着走，手指挡着字，另有一块放大镜；iPad 上笔尖靠近还没碰到屏幕，先有一个浅色的光标跟着。
 /// 普通计算的算式、算过的旧式子、填写页的每一格和正在写的那一行，用的都是这一份。
 
 extension CalcInk {
     /// p 是这块地方里的一点，corner 是式子左上角在这块地方的哪里
-    func stop(under p: CGPoint, corner: CGPoint) -> Stop? { closest(CGPoint(x: p.x - corner.x - 1, y: box.up + 1 - (p.y - corner.y))) }
+    func stop(under p: CGPoint, corner: CGPoint) -> Stop? { closest(inside(p, corner)) }
+    /// 按住拖着走的时候用这个，手指偏高偏低一点不要紧
+    func stop(along p: CGPoint, corner: CGPoint) -> Stop? { along(inside(p, corner)) }
+    private func inside(_ p: CGPoint, _ corner: CGPoint) -> CGPoint { CGPoint(x: p.x - corner.x - 1, y: box.up + 1 - (p.y - corner.y)) }
+    /// 光标在这块地方里占哪一条
+    func caret(_ s: Stop, corner: CGPoint = .zero) -> CGRect { CGRect(x: corner.x + s.at.x + 0.1, y: corner.y + box.up + 1 - s.at.y - s.s * 0.76, width: 1.8, height: s.s * 0.98) }
+}
+/// 还没定下来的光标
+struct InkAim {
+    var ghost: CalcInk.Stop?                                             // 笔悬着，还没碰到
+    var held: CalcInk.Stop?                                              // 按住拖着，松手才算数
+    var push: CGFloat?                                                   // 放不下的长式子，拖着的时候往左挪了多少
 }
 
 /// 一行式子，连光标和笔的虚影
 struct InkCaret: View {
-    let ink: CalcInk, row: CalcRow, spot: CalcSpot?, ghost: CalcInk.Stop?, calm: Bool
+    let ink: CalcInk, row: CalcRow, spot: CalcSpot?, aim: InkAim, calm: Bool
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
-        let stop = spot.flatMap { s in ink.stops.first { $0.spot == s } }
-        let shade = ghost.flatMap { g in g.spot == spot ? nil : ink.stops.first { $0.spot == g.spot } }       // 就在光标那儿，不用再画一个
+        let here = aim.held?.spot ?? spot, stop = here.flatMap { s in ink.stops.first { $0.spot == s } }
+        let shade = aim.ghost.flatMap { g in g.spot == here ? nil : ink.stops.first { $0.spot == g.spot } }       // 就在光标那儿，不用再画一个
         ZStack(alignment: .topLeading) {
             Drawn(box: ink.box, id: row)
             if let shade { caret(shade, faint: true).transition(.opacity) }
@@ -24,8 +35,9 @@ struct InkCaret: View {
     }
     /// 换到另一层（分子到分母）直接到，不从半空飞过去
     private func caret(_ s: CalcInk.Stop, faint: Bool) -> some View {
-        Caret(high: s.s * 0.98, faint: faint)
-            .offset(x: s.at.x + 0.1, y: ink.box.up + 1 - s.at.y - s.s * 0.76)
+        let r = ink.caret(s)
+        return Caret(high: r.height, faint: faint)
+            .offset(x: r.minX, y: r.minY)
             .animation(still || calm ? nil : Moves.fade(0.09), value: s.at.x)
             .id(s.spot.path)
     }
@@ -39,26 +51,184 @@ struct Caret: View {
     }
 }
 
-/// 这块地方点得着，点的位置换成式子里的一处交出去。没有式子可定位（长数据列、只显示数值的格子）就交 nil
+/// 这块地方点得着、按住能拖，手指的位置换成式子里的一处交出去。没有式子可定位（长数据列、只显示数值的格子）就交 nil
 struct InkTouch: ViewModifier {
+    /// 露着多宽、放不下的有多长、现在往左挪了多少
+    struct Pan { let room: CGFloat, over: CGFloat, push: CGFloat }
     let ink: CalcInk?, corner: CGPoint
-    @Binding var ghost: CalcInk.Stop?
+    @Binding var aim: InkAim
     /// 往下多接一截：手指常常点在字的下面一点
     var below: CGFloat = 0
+    var pan: Pan?
+    /// 按住没滑就松手，在光标那儿弹出来的几样
+    var menu: () -> [CalcPop.Row] = { [] }
     let place: (CalcSpot?) -> Void
+    #if os(iOS)
+    @State private var hold = InkHold()
+    #endif
     func body(content: Content) -> some View {
+        #if os(iOS)
+        let _ = hold.touch = self                                        // 拖到一半式子挪了、换了，手里的也要是新的
+        #endif
         content.contentShape(Reach(below: below))
-            .onTapGesture(coordinateSpace: .local) { p in ghost = nil; place(ink?.stop(under: p, corner: corner)?.spot) }
+            .onTapGesture(coordinateSpace: .local) { p in aim.ghost = nil; place(ink?.stop(under: p, corner: corner)?.spot) }
             .modifier(PencilNear { p in
                 let next = p.flatMap { ink?.stop(under: $0, corner: corner) }
-                if next?.spot != ghost?.spot { ghost = next }                // 笔一秒报上百次位置，换了一处才重画
+                if next?.spot != aim.ghost?.spot { aim.ghost = next }        // 笔一秒报上百次位置，换了一处才重画
             })
+            #if os(iOS)
+            .gesture(InkHold.Press(hold: hold, long: ink == nil)).gesture(InkHold.Click(hold: hold))
+            .onAppear { hold.touch = self }
+            .onDisappear { hold.drop(); hold.touch = nil }                // 两边互相拿着，不放手就一直占着内存
+            .sensoryFeedback(trigger: aim.held?.spot) { old, new in
+                !CalcDesk.now.prefs.haptic || new == nil ? nil : old == nil ? .impact(weight: .light, intensity: 0.7) : .selection
+            }
+            #endif
     }
     private struct Reach: Shape {
         let below: CGFloat
         func path(in r: CGRect) -> Path { Path(CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height + below)) }
     }
 }
+
+#if os(iOS)
+/// 按住再滑。拖着的时候只挪画面上的光标，松手才真的放下去：旧式子松手才拿下来，格子松手才选中。
+/// 按住以前就滑的是翻页，归滚动；按住以后滑动就归光标，纸不跟着动
+@MainActor final class InkHold: NSObject, UIGestureRecognizerDelegate {
+    fileprivate var touch: InkTouch?
+    private var finger = CGPoint.zero, start = CGPoint.zero, turned = CGPoint.zero      // turned：上一次换地方时手指在哪
+    private var shift = CGSize.zero, wide = CGSize.zero                  // 这块地方的左上角在放大镜那一层的哪里、在窗口的哪里
+    private var since = Date.now                                         // 从什么时候起算按住
+    private var bare = false, slid = false, done = false                 // bare：是手指，不是笔也不是指针；done：单子已经弹了，后面不管了
+    private var glass: UITextLoupeSession?
+    private var low = false                                              // 上头放不下系统的放大镜，用自己画的
+    private var walk: Task<Void, Never>?
+
+    struct Press: UIGestureRecognizerRepresentable {
+        let hold: InkHold, long: Bool                                    // long：没有光标可拖的，按久一点才弹单子
+        func makeCoordinator(converter: CoordinateSpaceConverter) -> InkHold { hold }
+        func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+            let g = UILongPressGestureRecognizer()
+            g.delegate = context.coordinator
+            return g
+        }
+        func updateUIGestureRecognizer(_ g: UILongPressGestureRecognizer, context: Context) {
+            g.minimumPressDuration = long ? 0.5 : 0.3
+        }
+        func handleUIGestureRecognizerAction(_ g: UILongPressGestureRecognizer, context: Context) {
+            context.coordinator.heard(g, at: context.converter.localLocation, global: context.converter.location(in: .global))
+        }
+    }
+    /// 鼠标、触控板的右键：光标到那儿，单子直接弹出来
+    struct Click: UIGestureRecognizerRepresentable {
+        let hold: InkHold
+        func makeUIGestureRecognizer(context: Context) -> UITapGestureRecognizer {
+            let g = UITapGestureRecognizer()
+            g.buttonMaskRequired = .secondary; g.allowedTouchTypes = [UITouch.TouchType.indirectPointer.rawValue as NSNumber]
+            return g
+        }
+        func handleUIGestureRecognizerAction(_ g: UITapGestureRecognizer, context: Context) {
+            guard g.state == .ended else { return }
+            hold.finger = context.converter.localLocation
+            hold.settle(offer: true, global: context.converter.location(in: .global))
+        }
+    }
+    /// 拖着的时候又碰上来一根手指，不理它
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive t: UITouch) -> Bool {
+        guard g.numberOfTouches == 0 else { return false }
+        bare = t.type == .direct
+        return true
+    }
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { other is UIHoverGestureRecognizer }
+
+    private func heard(_ g: UILongPressGestureRecognizer, at p: CGPoint, global: CGPoint) {
+        guard let view = g.view else { return }
+        let inView = g.location(in: view)
+        shift = CGSize(width: inView.x - p.x, height: inView.y - p.y); wide = CGSize(width: global.x - p.x, height: global.y - p.y)
+        switch g.state {
+        case .began:
+            finger = p; start = p; since = .now; slid = false; done = touch?.ink == nil
+            if done { return settle(offer: true, global: global) }
+            touch?.aim = InkAim(ghost: nil, held: aimed(), push: touch?.pan?.push)
+            turned = p
+            low = false
+            if bare, let (_, r) = spot() {
+                low = r.minY + wide.height < InkLens.need
+                if !low { glass = UITextLoupeSession.begin(at: inView, fromSelectionWidgetView: nil, in: view) }
+            }
+            look()
+        case .changed where !done:
+            finger = p
+            if hypot(p.x - start.x, p.y - start.y) > 8 { slid = true }
+            turn(); look(); if slid { stroll() }
+        case .ended where !done:
+            finger = p; turn(); settle(offer: !slid && since.timeIntervalSinceNow < -0.2, global: global)     // 点得慢了一点不算要单子
+        case .cancelled, .failed: drop()
+        default: break
+        }
+    }
+    /// 光标放下去。offer：没滑过，在光标那儿弹出能做的几样
+    private func settle(offer: Bool, global: CGPoint) {
+        guard let t = touch else { return }
+        let stop = t.aim.held ?? aimed(), rows = offer ? t.menu() : []
+        let spot = stop.flatMap { s in t.ink?.caret(s, corner: corner(t)) } ?? CGRect(origin: finger, size: .zero)
+        t.place(stop?.spot); drop()
+        CalcPop.now.grow(from: spot.offsetBy(dx: global.x - finger.x, dy: global.y - finger.y), rows)
+    }
+    func drop() {
+        walk?.cancel(); walk = nil; glass?.invalidate(); glass = nil
+        if low { low = false; InkLens.now.hide() }
+        if let t = touch, t.aim.held != nil || t.aim.push != nil { t.aim = InkAim() }
+    }
+    /// 式子左上角这会儿在哪。刚往旁边挪了一点、画面还没跟上的，也算进去
+    private func corner(_ t: InkTouch) -> CGPoint { CGPoint(x: t.corner.x + (t.pan?.push ?? 0) - (t.aim.push ?? t.pan?.push ?? 0), y: t.corner.y) }
+    private func aimed() -> CalcInk.Stop? {
+        guard let t = touch else { return nil }
+        var p = finger
+        if let pan = t.pan, pan.over > 0 {                               // 还藏着字的那一头是淡的，光标不停在淡掉的那一截里
+            let left = t.corner.x + pan.push, push = t.aim.push ?? pan.push, soft = min(22, pan.room * 0.1)
+            if push > 1 { p.x = max(p.x, left + soft) }
+            if pan.over - push > 1 { p.x = min(p.x, left + pan.room - soft) }
+        }
+        return t.ink?.stop(along: p, corner: corner(t))
+    }
+    /// 停在两处正中间的手指会抖，挪开一点点才算换了地方
+    private func turn() {
+        guard let t = touch, let next = aimed(), next.spot != t.aim.held?.spot else { return }
+        if hypot(finger.x - turned.x, finger.y - turned.y) < 2, t.aim.held != nil, walk == nil { return }
+        turned = finger; t.aim.held = next
+    }
+    /// 放大镜对着光标，不对着手指：手指滑到空白处，镜里照样看得见光标落在哪两个字中间
+    private func look() {
+        guard let ink = touch?.ink, let (stop, r) = spot() else { return }
+        glass?.move(to: CGPoint(x: finger.x + shift.width, y: finger.y + shift.height), withCaretRect: r.offsetBy(dx: shift.width, dy: shift.height), trackingCaret: true)
+        if low { InkLens.now.show(.init(ink: ink, stop: stop, spot: r.offsetBy(dx: wide.width, dy: wide.height))) }
+    }
+    /// 拖着的光标，在这块地方的哪里
+    private func spot() -> (CalcInk.Stop, CGRect)? {
+        guard let t = touch, let ink = t.ink, let held = t.aim.held?.spot, let stop = ink.stops.first(where: { $0.spot == held }) else { return nil }
+        return (stop, ink.caret(stop, corner: corner(t)))
+    }
+    /// 长式子拖到边上，藏着的那一头慢慢挪出来，越靠边越快。手指停着不动也接着挪
+    private var pull: CGFloat {
+        guard let t = touch, let pan = t.pan, pan.over > 0 else { return 0 }
+        let x = finger.x - t.corner.x - pan.push, edge = min(pan.room * 0.14, 44), push = t.aim.push ?? pan.push
+        if x < edge, push > 0 { return max(-1, (x - edge) / edge) }
+        if x > pan.room - edge, push < pan.over { return min(1, (x - pan.room + edge) / edge) }
+        return 0
+    }
+    private func stroll() {
+        guard walk == nil, pull != 0 else { return }
+        walk = Task { [weak self] in
+            while let self, !Task.isCancelled, let t = touch, let pan = t.pan, pull != 0 {
+                t.aim.push = min(pan.over, max(0, (t.aim.push ?? pan.push) + pull * 5)); turn(); look()
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+            if !Task.isCancelled { self?.walk = nil }
+        }
+    }
+}
+#endif
 
 /// 笔尖悬在哪儿，离开了是 nil。只认 Apple Pencil：触控板的指针自己就看得见，手指没有悬停。
 /// 不支持悬停的 iPad 和笔收不到这个，点一下照样定位

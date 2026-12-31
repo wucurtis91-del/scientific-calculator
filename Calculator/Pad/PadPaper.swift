@@ -17,8 +17,8 @@ struct PadPaper: View {
             }
             .padding(.horizontal,side).padding(.vertical,6*u)
             .frame(maxWidth:.infinity,minHeight:high,alignment:.top)
-            .contentShape(.rect)
-            .contextMenu { menu }
+            // 空白处按住也有单子。垫在底下：算式上的按住归光标，答案有自己的一份
+            .background { Color.clear.modifier(InkTouch(ink:nil,corner:.zero,aim:.constant(InkAim()),menu:{ rows }) { _ in }) }
         }
         .scrollPosition($seat)
         .defaultScrollAnchor(.bottom,for:.initialOffset).defaultScrollAnchor(.bottom,for:.sizeChanges)
@@ -64,7 +64,7 @@ struct PadPaper: View {
             CalcAnswer(tree:CalcFold.tree(n),size:f.size,room:room)
                 .accessibilityLabel(desk.tr("等于")+" "+(desk.output ?? n.value.plain)).accessibilityIdentifier("答案")
                 .id(desk.output).transition(still ? .opacity : .opacity.combined(with:.offset(y:4*u)))
-                .draggable(desk.output ?? n.value.plain)
+                .draggable(desk.output ?? n.value.plain).contextMenu { menu }
         }
     }
     /// 答案的另一种写法：写着根号、分数时给小数，写着小数时给精确值。点一下两个对调。
@@ -86,6 +86,11 @@ struct PadPaper: View {
         let text = p.rendered(style:back ? .standard : desk.panel.preferred == .standard ? .decimal : desk.panel.preferred,options:options,digits:desk.panel.digits)
         return text == shown ? nil : text == exact ? n.value.tree(cw:true) : .txt(text,"n")
     }
+    private var rows: [CalcPop.Row] {
+        let copy = desk.output.map { text in CalcPop.Row(desk.tr("复制")) { CalcClip.copy(text,desk.c.now?.value) } }
+        let store = desk.c.now.map { n in CalcMemory.names.map { name in CalcPop.Row(desk.tr("存入")+" "+name) { desk.store(n.value,in:name) } } }
+        return [copy,.init(desk.tr("粘贴")) { if let text = CalcClip.text { desk.paste(text) } }].compactMap { $0 }+(store ?? [])
+    }
     @ViewBuilder private var menu: some View {
         if let text = desk.output {
             Button(desk.tr("复制"),systemImage:"doc.on.doc") { CalcClip.copy(text,desk.c.now?.value) }
@@ -104,7 +109,7 @@ struct PadPaper: View {
 /// 上面算过的一行。式子靠左，答案靠右。
 private struct PadPast: View {
     let desk: CalcDesk, p: Calculator.Past, room: CGFloat, u: CGFloat, on: Bool
-    @State private var ghost: CalcInk.Stop?
+    @State private var aim = InkAim()
     var body: some View {
         let ink = InkFit.ink(p.row,19*u,room:room*0.54)
         let value = p.rendered(style:desk.panel.preferred,options:desk.prefs,digits:desk.panel.digits,shift:0)
@@ -113,8 +118,8 @@ private struct PadPast: View {
         let box = MathTypesetter().box(tree,19*u,inline:false)
         let fit = max(0.45,min(1,room*0.42/max(box.width+2,1),72*u/max(box.height+2,1)))
         HStack(spacing:12*u) {
-            InkCaret(ink:ink,row:p.row,spot:nil,ghost:ghost,calm:false).frame(maxWidth:room*0.54,alignment:.leading).clipped().frame(maxWidth:.infinity,minHeight:44*u,alignment:.leading)
-                .modifier(InkTouch(ink:ink,corner:CGPoint(x:0,y:(max(44*u,ink.box.height+2)-ink.box.height-2)/2),ghost:$ghost) { CalcClicks.key(.shift); desk.recall(p,at:$0) })
+            InkCaret(ink:ink,row:p.row,spot:nil,aim:aim,calm:false).frame(maxWidth:room*0.54,alignment:.leading).clipped().frame(maxWidth:.infinity,minHeight:44*u,alignment:.leading)
+                .modifier(InkTouch(ink:ink,corner:CGPoint(x:0,y:(max(44*u,ink.box.height+2)-ink.box.height-2)/2),aim:$aim) { CalcClicks.key(.shift); desk.recall(p,at:$0) })
                 .accessibilityElement(children:.ignore).accessibilityAddTraits(.isButton).accessibilityAction { desk.recall(p) }
                 .accessibilityLabel("↺ "+desk.tr(p.row.spoken)).accessibilityHint(desk.tr("拿下来接着改"))
             Button { CalcClicks.key(.shift); desk.take(p.value) } label: {

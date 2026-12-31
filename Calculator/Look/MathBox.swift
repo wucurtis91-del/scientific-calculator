@@ -180,10 +180,11 @@ struct MathLine: View {
 /// 一块排好的式子画出来，颜色跟着外面的字走。id 换了就重画一张
 struct Drawn: View {
     let box: MathBox, id: AnyHashable
+    var zoom: CGFloat = 1
     var body: some View {
         Rectangle().fill(.foreground).mask {
-            Canvas { ctx, area in ctx.withCGContext { c in c.translateBy(x: 0, y: area.height); c.scaleBy(x: 1, y: -1); c.textMatrix = .identity; box.draw(c, CGPoint(x: 1, y: box.down + 1)) } }.id(id).transition(.identity)
+            Canvas { ctx, area in ctx.withCGContext { c in c.translateBy(x: 0, y: area.height); c.scaleBy(x: zoom, y: -zoom); c.textMatrix = .identity; box.draw(c, CGPoint(x: 1, y: box.down + 1)) } }.id(id).transition(.identity)
         }
-        .frame(width: box.width + 2, height: box.height + 2)
+        .frame(width: (box.width + 2) * zoom, height: (box.height + 2) * zoom)
     }
 }

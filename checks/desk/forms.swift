@@ -72,6 +72,28 @@ extension KeyProof {
                 try test("每个空格都停得下",Set(ink.stops.map { "\($0.spot)" }).count == ink.stops.count && ink.stops.contains { $0.spot.path.isEmpty })
             }
         }
+        // 按住拖着走：每一处都拖得到；手指滑出算式下沿、上沿，光标还在手指正上正下那一样里，不给旁边的分母、次方吸过去；往右拖光标只往右走
+        for text in ["1/2+345","sqrt(1/2+345)+6","2^10+sqrt(9)+7","12+root(3,8)/45","1/(2/3+45)+x^2"] {
+            d.press(.clear); d.press(.clear); d.paste(text); let row = d.c.line.row
+            for size in [24.0,14] {
+                let ink = CalcInk(row,size), top = ink.stops.filter { $0.spot.path.isEmpty }
+                try test("有得拖 "+text,top.count == row.count+1 && ink.stops.count > top.count)
+                for s in ink.stops {
+                    let got = ink.along(CGPoint(x:s.at.x,y:s.at.y+s.s*0.27))
+                    try test("拖得到 \(row.spoken) \(s.spot)",got.map { abs($0.at.x-s.at.x) < 0.6 && abs($0.at.y-s.at.y) < s.s*0.3 } == true)
+                }
+                for y in [-400,-ink.box.down,0,size*0.3,ink.box.up,400] {
+                    var last = -1.0
+                    for x in stride(from:-20.0,through:ink.box.width+20,by:1.5) {
+                        guard let got = ink.along(CGPoint(x:x,y:y)) else { throw Problem(description:"拖着拖着光标没了") }
+                        let i = got.spot.path.first?.i ?? got.spot.at, edge = min(max(x,top[0].at.x),top[top.count-1].at.x)
+                        let near = got.spot.path.isEmpty ? [i-1,i] : [i]       // 停在两样中间的，手指在左边那样或右边那样里都行
+                        try test("\(text) 高 \(y) 拖到 \(x)，光标在手指那一样里",near.contains { row.indices.contains($0) && top[$0].at.x-0.01 <= edge && edge <= top[$0+1].at.x+0.01 })
+                        let now = Double(i)+(got.spot.path.isEmpty ? 0 : 0.5); try test("\(text) 高 \(y) 往右拖不倒退",now >= last); last = now
+                    }
+                }
+            }
+        }
         // 几次根左边：点在小字那么高，进小字里；点在大字那么高，才在整个根号前面
         for size in [24.0,17,12] {
             d.press(.clear); d.press(.clear); d.paste("root(3,8)"); let root = CalcInk(d.c.line.row,size)

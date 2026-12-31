@@ -171,11 +171,6 @@ struct SciInput: View {
             if beside { SciModeActions(desk:desk,u:u) }
         }
     }
-    private func storeActions(at index: Int) -> some View {
-        ForEach(CalcMemory.names,id:\.self) { name in
-            Button(desk.tr("存入")+" "+name) { desk.storeCell(at:index,in:name) }
-        }
-    }
     /// 认格子认它的名字，不认排第几：矩阵换了行数，后面的格子才不会还记着原来那一格
     @ViewBuilder private func cells(_ group: SciGroup, start: Int) -> some View {
         let all = Array(zip(group.fields.indices,group.fields)), n = max(group.columns,1)
@@ -197,7 +192,6 @@ struct SciInput: View {
     private func cell(_ field: SciField,_ index: Int,_ columns: Int) -> some View {
         let raw = form.content(field), on = index == form.selected, single = columns == 1, room = single ? wide-104*u : (span-18*u)/CGFloat(columns)-10*u
         return SciCell(desk:desk,field:field,index:index,value:value(field,raw:raw,on:on,room:room),single:single,tight:tight,room:room,u:u).id(field.id)
-            .contextMenu { if desk.canStore(index) { storeActions(at:index) } }
     }
     /// 表格里「看数值」：这一格露算出来的数，不露写的式子
     private func value(_ f: SciField, raw: String, on: Bool, room: CGFloat) -> CalcValue? {
@@ -226,7 +220,7 @@ private struct Loosely: ViewModifier {
 private struct SciCell: View {
     let desk: CalcDesk, field: SciField, index: Int, value: CalcValue?, single: Bool, tight: Bool, room: CGFloat, u: CGFloat
     @State private var corner = CGPoint.zero                             // 式子左上角在这一格的哪里
-    @State private var ghost: CalcInk.Stop?
+    @State private var aim = InkAim()
     @State private var pan = CWScroll()
     var body: some View {
         let form = desk.panel.form, raw = form.content(field), on = index == form.selected, pen = on ? desk.writing : nil
@@ -234,12 +228,12 @@ private struct SciCell: View {
         let row = worth?.row ?? pen?.row ?? CellInk.row(raw,form.tongue(of:field),desk.c.angle)
         let ink = CellInk.ink(row,17*u,room:room,most:most,least:least,keep:!on || value != nil), wider = ink.box.width+2-room, over = wider > 1 ? wider : 0
         // 缩小一点还放不下的：正在写的跟着光标挪，别的从头露起，负号和前几位先看得见
-        let push = pan.follow(value == nil && on ? pen.flatMap { p in ink.stops.first { $0.spot == p.spot }?.at.x } : 0,width:room,overflow:over)
+        let push = aim.push.map { pan.stay($0,overflow:over) } ?? pan.follow(value == nil && on ? pen.flatMap { p in ink.stops.first { $0.spot == p.spot }?.at.x } : 0,width:room,overflow:over)
         let flow = single ? AnyLayout(HStackLayout(spacing:8*u)) : AnyLayout(VStackLayout(spacing:1*u))
         flow {
             Text(desk.tr(field.name)).font(Ink.font((single ? 14 : 12)*u,nil,.medium)).foregroundStyle(on ? Ink.pen : Ink.grey)
                 .lineLimit(1).minimumScaleFactor(0.72).layoutPriority(1)
-            InkCaret(ink:ink,row:row,spot:value == nil ? pen?.spot : nil,ghost:ghost,calm:false)
+            InkCaret(ink:ink,row:row,spot:value == nil ? pen?.spot : nil,aim:aim,calm:false)
                 .onGeometryChange(for:CGPoint.self) { $0.frame(in:.named(CellInk.space)).origin } action: { corner = $0 }      // 挪过的那一截已经算在里面
                 .modifier(Peek(push:push,over:over,room:room))
                 .foregroundStyle(on ? Ink.pen : Ink.black)
@@ -251,10 +245,16 @@ private struct SciCell: View {
         .overlay { RoundedRectangle(cornerRadius:10*u,style:.continuous).strokeBorder(Ink.pen.opacity(0.75),lineWidth:1.25*u).opacity(on ? 1 : 0) }
         .animation(Moves.fade(0.12),value:on)
         .coordinateSpace(.named(CellInk.space))
-        .modifier(InkTouch(ink:value == nil ? ink : nil,corner:corner,ghost:$ghost) { desk.pick(index,at:$0) })
+        .modifier(InkTouch(ink:value == nil ? ink : nil,corner:corner,aim:$aim,pan:.init(room:room,over:over,push:push),menu:store) { desk.pick(index,at:$0) })
         .firstClick()
         .accessibilityElement(children:.ignore).accessibilityAddTraits(on ? [.isButton,.isSelected] : .isButton).accessibilityAction { desk.pick(index) }
         .accessibilityLabel(desk.tr("输入栏")+" "+desk.tr(field.name)).accessibilityValue(raw.isEmpty ? desk.tr("空") : raw)
+        .accessibilityActions { if on { ForEach(store(),id:\.name) { r in Button(r.name,action:r.act) } } }
+    }
+    /// 正在选引用、选填充到哪儿的，点的是另一格，不弹
+    private func store() -> [CalcPop.Row] {
+        guard desk.canStore(index), desk.panel.form.sheetTools.selection == nil else { return [] }
+        return CalcMemory.names.map { name in .init(desk.tr("存入")+" "+name) { desk.storeCell(at:index,in:name) } }
     }
 }
 

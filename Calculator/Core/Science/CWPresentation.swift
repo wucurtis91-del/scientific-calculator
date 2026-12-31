@@ -8,7 +8,11 @@ final class CWScroll {
             if x > left+width*0.85 { left = x-width*0.85 }
             else if x < left+width*0.15 { left = x-width*0.15 }
         } else { left = overflow }
-        left = min(overflow,max(0,left))
+        return stay(left,overflow:overflow)
+    }
+    /// 光标正给手指拖着：挪到哪由手指定，松手以后从这儿接着算
+    func stay(_ at: CGFloat,overflow: CGFloat) -> CGFloat {
+        left = min(overflow,max(0,at))
         return left
     }
 }

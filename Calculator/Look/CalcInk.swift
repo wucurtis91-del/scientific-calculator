@@ -15,10 +15,28 @@ import SwiftUI
         log.on = false; stops = log.got
     }
     /// 离他点的地方最近的一处。竖着差得远的不算近：点分母不许跳到分子去
-    func closest(_ p: CGPoint) -> Stop? {
+    func closest(_ p: CGPoint) -> Stop? { Self.near(p, stops) }
+    private static func near(_ p: CGPoint, _ all: [Stop]) -> Stop? {
         // 两处一样远的，竖着更对得上的那一处：几次根的左边，点在小字那么高的是小字，点在大字那么高的才是整个根号前面
         func far(_ s: Stop) -> CGFloat { abs(s.at.x - p.x) + 2.4 * max(0, p.y - s.at.y - s.s * 0.74, s.at.y - s.s * 0.2 - p.y) + 0.02 * abs(p.y - s.at.y - s.s * 0.27) }
-        return stops.min { far($0) < far($1) }
+        return all.min { far($0) < far($1) }
+    }
+    /// 按住拖着走的时候光标该在哪。手指滑着滑着会偏高偏低，所以先看它在哪一样东西的正上正下，只在那一样里头挑；
+    /// 不然手指低一点，光标就给旁边的分母吸过去了
+    func along(_ p: CGPoint) -> Stop? {
+        let p = CGPoint(x: p.x, y: min(max(p.y, -box.down), box.up))
+        var level: [CalcSpot.Step] = []
+        while true {
+            let n = level.count, row = stops.filter { $0.spot.path == level }.sorted { $0.spot.at < $1.spot.at }
+            guard let first = row.first else { return closest(p) }
+            let left = row.last { $0.at.x <= p.x } ?? first
+            let here = stops.filter { s in
+                s.spot.path == level ? s.spot.at == left.spot.at || s.spot.at == left.spot.at + 1
+                    : s.spot.path.count > n && Array(s.spot.path.prefix(n)) == level && s.spot.path[n].i == left.spot.at
+            }
+            guard let hit = Self.near(p, here), hit.spot.path.count > n else { return Self.near(p, here) }
+            level = Array(hit.spot.path.prefix(n + 1))                  // 落在它里头的，进那一格再照样挑一遍
+        }
     }
     private static func line(_ r: CalcRow, _ path: [CalcSpot.Step], _ s: CGFloat, _ log: Log) -> MathBox {
         func stop(_ i: Int) -> MathBox { MathBox(draw: { _, o in if log.on { log.got.append(Stop(spot: CalcSpot(path: path, at: i), at: o, s: s)) } }) }

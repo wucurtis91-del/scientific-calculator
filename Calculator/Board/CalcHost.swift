@@ -8,7 +8,7 @@ struct CalcHost: ViewModifier {
     func body(content: Content) -> some View {
         let desk = CalcDesk.now
         content.foregroundStyle(Ink.black).font(Ink.font(15 * u))
-            .modifier(CalcPopHost(u: u))
+            .modifier(CalcPopHost(u: u)).overlay { InkLensHost() }
             .onAppear { CalcClicks.shared.prepare() }
             .onChange(of: phase) { _, now in
                 if now == .active { CalcClicks.shared.prepare() } else if now == .background { CalcClicks.shared.stop() }

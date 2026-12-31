@@ -77,13 +77,13 @@ struct PencilNear: ViewModifier {
         let move: (CGPoint?) -> Void
         func makeUIGestureRecognizer(context: Context) -> UIHoverGestureRecognizer {
             let g = UIHoverGestureRecognizer()
-            g.allowedTouchTypes = [UITouch.TouchType.pencil.rawValue as NSNumber]
             g.cancelsTouchesInView = false
             return g
         }
         func handleUIGestureRecognizerAction(_ g: UIHoverGestureRecognizer, context: Context) {
             switch g.state {
-            case .began, .changed: move(context.converter.localLocation)
+            // 笔悬着的时候报得出倾角和离屏幕多远，鼠标和触控板的这两个数一直是 0
+            case .began, .changed: move(g.altitudeAngle > 0 || g.zOffset > 0 ? context.converter.localLocation : nil)
             default: move(nil)
             }
         }

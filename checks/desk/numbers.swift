@@ -6,8 +6,8 @@ extension KeyProof {
         let env = SciEnvironment()
         func same<T: Equatable>(_ name: String,_ got: T,_ want: T) throws { try test(name+(got == want ? "" : " 得 \(got)，应 \(want)"),got == want) }
     // 一列数
-    let columns: [(String,[Double])] = [("1 1/2 2 1/2",[1.5,2.5]),("1 1/2 -2 1/2",[1.5,-2.5]),("1 1/2 −2 1/2",[1.5,-2.5]),("1 1/2 - 2 1/2",[-1]),("0.1(6)×10^2 2",[50.0/3,2]),("0.1(6)×10² 2",[50.0/3,2]),("0.1(6)×10^2,2",[50.0/3,2]),("0.1(6) 0.2(5)",[1.0/6,23.0/90]),
-                    ("0.1(6) -0.2(5)",[1.0/6,-23.0/90]),("0.1(6) 2 1/2",[1.0/6,2.5]),("3 0.1(6) 4",[3,1.0/6,4]),("0.5(2)×101",[101]),("0.5(2) × 101",[101]),("2.5(3)×1000",[7500]),("0.1(6)×10^12 3",[1.0/6*1e12,3]),("0.1(6)",[1.0/6]),("1 -2 3",[1,-2,3]),("10² 3",[100,3]),("1/2 3/4",[0.5,0.75])]
+    let columns: [(String,[Double])] = [("1 1/2 2 1/2",[1.5,2.5]),("1 1/2 -2 1/2",[1.5,-2.5]),("1 1/2 −2 1/2",[1.5,-2.5]),("1 1/2 - 2 1/2",[-1]),("0.1(6)×10^2 2",[50.0/3,2]),("0.1(6)×10² 2",[50.0/3,2]),("0.1(6)×10^2,2",[50.0/3,2]),("0.1(6) 0.2(5)",[0.16666666666666666,23.0/90]),
+                    ("0.1(6) -0.2(5)",[0.16666666666666666,-23.0/90]),("0.1(6) 2 1/2",[0.16666666666666666,2.5]),("3 0.1(6) 4",[3,0.16666666666666666,4]),("0.5(2)×101",[101]),("0.5(2) × 101",[101]),("2.5(3)×1000",[7500]),("0.1(6)×10^12 3",[0.16666666666666666*1e12,3]),("0.1(6)",[0.16666666666666666]),("1 -2 3",[1,-2,3]),("10² 3",[100,3]),("1/2 3/4",[0.5,0.75])]
     for (s,want) in columns {
         for how in ["粘","敲"] { if how == "敲", s.contains("(") || s.contains("/") || s.contains("²") { continue }
             restart(); form(.stats); if how == "粘" { d.write(pasted:s) } else { for c in s { d.write(typed:String(c)) } }; d.settle()
@@ -60,7 +60,8 @@ extension KeyProof {
         restart(); d.change(.degree)
         func near(_ a: Double?,_ b: Double) -> Bool { a.map { abs($0-b) <= 1e-9*max(1,abs(b)) } ?? false }
         func keys(_ list: CalcKey...) { for k in list { d.perform(.key(k)) } }
-        for (text,want) in [("0.(3)×10²+1",103.0/3),("0.(3)·10²",100.0/3),("0.1(6)×10^2+1",53.0/3),("0.1(6)x10²−1",47.0/3),("0.5(2)×101",101),("0.5(2)+1",2),("2.5(3)×1000",7500)] {
+        let recurring: [(String,Double)] = [("0.(3)×10²+1",34.333333333333336),("0.(3)·10²",33.333333333333336),("0.1(6)×10^2+1",17.666666666666668),("0.1(6)x10²−1",15.666666666666666),("0.5(2)×101",101),("0.5(2)+1",2),("2.5(3)×1000",7500),("2×0.(3)",0.6666666666666666),("1+2*0.(3)",1.6666666666666667),("0.(3)+0.(6)",1)]
+        for (text,want) in recurring {
             for tool: SciTool? in [nil,.polynomial] {
                 restart(); if let tool { form(tool); d.write(pasted:text) } else { d.paste(text) }
                 let got = tool == nil ? { d.press(.equals); return d.c.now?.value.d }() : try? SciEnvironment().value(d.writing.text).d
@@ -93,22 +94,28 @@ extension KeyProof {
         // 先存刚改的那一格，再存用到它的一格：补算一格不等于整张算过
         restart(); form(.sheet); d.c.memory.values["x"] = try .scalar(7.0); d.panel.form.entries = ["A1":"2","B1":"=A1+1"]; d.panel.form.focus(0); d.pen = d.writing; try d.panel.form.refreshSheet(env:.init(angle:.degree,memory:d.c.memory,ans:d.c.ans))
         d.write(.clear); keys(.digit(7)); d.enter(); d.storeCell(at:0,in:"x"); d.storeCell(at:1,in:"y"); try test("先存 A1 再存 B1，得 \(d.c.memory.values["y"]?.plain ?? "空")",d.c.memory.values["y"]?.d == 8)
+        // 补算过一格，再把字改回原来的：也不算整张算过
+        restart(); form(.sheet); d.panel.form.entries = ["A1":"2","B1":"=A1+1"]; d.panel.form.focus(0); d.pen = d.writing; try d.panel.form.refreshSheet(env:.init(angle:.degree,memory:d.c.memory,ans:d.c.ans))
+        d.write(.clear); keys(.digit(7)); d.enter(); d.storeCell(at:1,in:"y"); let up = d.c.memory.values["y"]?.d; d.pick(0); d.write(.clear); keys(.digit(2)); d.enter(); d.storeCell(at:1,in:"z")
+        try test("改成 7 存 B1，再改回 2 存 B1，得 \(up ?? .nan) 和 \(d.c.memory.values["z"]?.plain ?? "空")",up == 8 && d.c.memory.values["z"]?.d == 3)
+        // 主屏里 x 当乘号
+        for (text,want) in [("2x0.(3)",0.6666666666666666),("3x1 2/3",5),("2 x 0.1(6)×10^1",2*0.1*60)] as [(String,Double)] { restart(); d.paste(text); d.press(.equals); try test("主屏粘贴 \(text)，得 \(d.c.now?.value.d ?? .nan)",near(d.c.now?.value.d,want)) }
         // 变量连着函数，粘贴时三位数不当成千分位
         for tool: SciTool? in [nil,.matrix,.polynomial] {
-            for (text,want) in [("Blog(2,128)",14),("Bgcd(100,250)",100),("1,234+1",1235)] as [(String,Double)] {
+            for (text,want) in [("Blog(2,128)",14),("Bgcd(100,250)",100),("1,234+1",1235),("1,234+Blog(2,8)",1240),("Blog(2,(1,024))",20),("log(2,1024)+sin(1,234−1,204)",10.5),("1,234,567",1234567),("1,234−gcd(1000,250)×1,000",-248766)] as [(String,Double)] {
                 restart(); if let tool { form(tool) }; d.c.memory.values["B"] = try .scalar(2.0); if tool == nil { d.paste(text) } else { d.write(pasted:text) }
                 let got: Double? = if tool == nil { { d.press(.equals); return d.c.now?.value.d }() } else { try? SciEnvironment(angle:.degree,memory:d.c.memory,ans:nil).value(d.writing.text).d }
                 try test("粘贴 \(text) 到\(tool?.rawValue ?? "算式")，得 \(got ?? .nan)",near(got,want))
             }
         }
         // 一列数里的循环小数：后面是函数、常数也认；前面是运算符的不认，跟不写空格一样
-        for (text,want) in [("0.(3) sin(30)",[1.0/3,0.5]),("0.(3) e",[1.0/3,exp(1)]),("2² 0.1(6) −0.(6)",[4,1.0/6,-2.0/3]),("1 + 0.5(2)",[2]),("1+0.5(2)",[2]),("1 + 0.(3)",[4.0/3]),("0.(3)+1 2",[4.0/3,2])] as [(String,[Double])] {
+        for (text,want) in [("0.(3) sin(30)",[1.0/3,0.5]),("0.(3) e",[1.0/3,exp(1)]),("2² 0.1(6) −0.(6)",[4,0.16666666666666666,-0.6666666666666666]),("1 + 0.5(2)",[2]),("1+0.5(2)",[2]),("1 + 0.(3)",[1.3333333333333333]),("0.(3)+1 2",[1.3333333333333333,2]),("1"+String(repeating:" ",count:21)+"0.1(6)",[1,0.16666666666666666])] as [(String,[Double])] {
             restart(); d.change(.degree); form(.stats); d.write(pasted:text); let items = SciData.split(d.writing.text), got = items.compactMap { try? SciEnvironment().value($0).d }
             try test("一列数粘贴 \(text)，得 \(got)",got.count == want.count && items.count == want.count && zip(got,want).allSatisfy { near($0,$1) })
         }
         // 改写着的时候换 E 的读法，不多盖一个
-        for (typed,want) in [("E-2","=(A1×10^(−2))45"),("E$1","=A1(E$1)")] {
-            restart(); form(.sheet); let was = d.prefs.io; d.prefs.io = .line; d.write(typed:"="); for ch in "A1+45" { d.write(typed:String(ch)) }; d.settle(); keys(.left,.left,.left); d.perform(.insert)
+        for (old,typed,want) in [("A1+45","E-2","=(A1×10^(−2))45"),("A1+45","E$1","=A1(E$1)"),("2+456","E$1","=2(E$16)")] {
+            restart(); form(.sheet); let was = d.prefs.io; d.prefs.io = .line; d.write(typed:"="); for ch in old { d.write(typed:String(ch)) }; d.settle(); for _ in old.drop(while:{ $0 != "+" }) { keys(.left) }; d.perform(.insert)
             for ch in typed { d.write(typed:String(ch)) }; d.settle(); try test("改写着敲 \(typed)，每一下只盖一个，得 \(d.writing.text)",d.writing.text == want); d.prefs.io = was
         }
         // 单独一个 e，也存得了

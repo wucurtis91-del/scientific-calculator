@@ -796,27 +796,38 @@ extension Calculator {
     static func tidy(_ s: Substring, times: Bool = true, list: Bool = false, variable: Bool = false) -> String {
         var t = s.trimmingCharacters(in: .whitespaces); while let c = t.last, "。．.，,；;、".contains(c) { t.removeLast() }
         func swap(_ r: String, _ to: String) { t = t.replacingOccurrences(of: r, with: to, options: .regularExpression) }
-        // 函数里的逗号隔开两个数。前面连着变量的也是函数：Blog(2,128)
-        if t.range(of:#"(?i)(log|gcd|lcm|mix|rep|rndfix|ranint#?|dms|pol|rec|root|sum|prod|integral|diff|d/dx)\s*[(（]"#,options:.regularExpression) == nil {
-            swap("(?<=[0-9])[,，](?=[0-9]{3}(?![0-9]))", "")
-        }
+        t = ungrouped(t)
         swap("(?<=[0-9])\u{202F}(?=[0-9]{3})", "")                         // 三位一分隔的那个窄空格
         t = mixed(t, list: list)
 // 开头是 0.1(6) 这种循环小数：后面没有了，或者乘着十的几次方（再后面写什么都行）。0.5(2)×101、1 + 0.5(2) 是普通的乘法。一列数里空格隔开的每一项各认各的
-        let head = list ? #"(?:^|(?<=[0-9.)%!πe⁰¹²³⁴-⁹]\s{1,20}))"# : "^", next = list ? #"|\s+"# + fresh : ""
+        if list { swap("\\s+", " ") }
+        let head = list ? #"(?:^|(?<=[0-9.)%!πe⁰¹²³⁴-⁹]\s))"# : "^", next = list ? #"|\s+"# + fresh : ""
         swap(head+#"([−-]?[0-9]+\.[0-9]*)\(([0-9]+)\)(?=\s*$|\s*[×*·⋅xX]\s*10\s*[\^⁻⁺⁰¹²³⁴-⁹]"#+next+")", "rep($1,$2)")
-        swap(#"(?<![0-9.A-Za-z$])([0-9]+\.)\(([0-9]+)\)"#, "rep($1,$2)")      // 小数点后面直接是括号，不管在哪儿都是循环小数
         swap("([0-9]\\.?)[eE]([+\\-−]?[0-9])", "$1E$2")
         // 6.02x10^23 的 x 不管在哪儿都是乘号。认出一个，同一段里两个数中间的 x 也是；函数里的不动，那是自变量
         let left = #"(?<=[0-9.)π\]⁰¹²³⁴-⁹])\s*[xX]\s*"#, was = t
         swap(left+#"(?=\(?\s*10\s*(?:\^\s*\(?\s*[-−–+]?[0-9]|[⁻⁺⁰¹²³⁴-⁹]))"#, "*")
-        if times { swap("([0-9.)π²³])\\s*[xX]\\s*(?=[0-9.(√πsctlaeSCTLAE])", "$1*") }
+        if times { swap("([0-9.)π²³])\\s*[xX]\\s*(?=[0-9.(√πsctlaeSCTLAE]|mix\\(|rep\\()", "$1*") }
         else if !variable, t != was { swap(left+"(?=[0-9.(π])", "*") }
+        swap(#"(?<![0-9.A-WYZa-wyz$])([0-9]+\.)\(([0-9]+)\)"#, "rep($1,$2)")      // 小数点后面直接是括号，不管在哪儿都是循环小数
         let tiny = Array("⁰¹²³⁴⁵⁶⁷⁸⁹"); var out = "", run = false
         var named = false                                                // [Σx²] 里的小字是名字的一部分
         for c in t { if c == "[" { named = true }; if c == "]" { named = false }
             let n = named ? nil : tiny.firstIndex(of: c), sign = named ? nil : c == "⁻" ? "-" : c == "⁺" ? "+" : nil; if n != nil || sign != nil { if !run { out += "^"; run = true }; out += n.map(String.init) ?? sign! } else { if run { out.append(Self.out); run = false }; out.append(c) } }
         return out + (run ? String(Self.out) : "")
+    }
+    /// 去掉 1,234 里三位一分的逗号。log(2,128) 这些函数自己那一对括号里的逗号隔开两个数，留着；前面连着变量的 Blog(2,128) 也是
+    private static func ungrouped(_ s: String) -> String {
+        guard s.contains(where: { ",，".contains($0) }) else { return s }
+        let c = Array(s); var out = "", inside: [Bool] = []
+        func digit(_ i: Int) -> Bool { c.indices.contains(i) && c[i].isASCII && c[i].isNumber }
+        for i in c.indices {
+            if "(（".contains(c[i]) { inside.append(out.range(of: #"(?i)(log|gcd|lcm|mix|rep|rndfix|ranint#?|dms|pol|rec|root|sum|prod|integral|diff|d/dx)\s*$"#, options: .regularExpression) != nil) }
+            else if ")）".contains(c[i]) { _ = inside.popLast() }
+            else if ",，".contains(c[i]), inside.last != true, digit(i - 1), digit(i + 1), digit(i + 2), digit(i + 3), !digit(i + 4) { continue }
+            out.append(c[i])
+        }
+        return out
     }
     /// 一列数里，空格后面是这些就是新的一项。接着写运算符的还是同一项
     static let fresh = #"(?=[0-9.(√πa-zA-Z]|[−-](?:[0-9.(√π]|mix\(|rep\())(?!(?i:npr|ncr)\b)"#

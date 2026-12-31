@@ -13,7 +13,7 @@ struct SciSheetTools: Sendable {
     var automatic = true, showValues = true
     private(set) var values: [String:CalcValue] = [:]
     private var texts: [String:String] = [:]                             // values 是照哪几格的字算出来的
-    private var whole: [String:String] = [:]                             // 上一回整张算的时候，每一格写的是什么。只补算一格的不改它
+    private var whole: [String:String]?                                  // 整张是照着这些字算的。补算过一格就不算整张了，等下一次重算
     var previewError: String?
 
     /// 除了格子里的字，还照着哪些变量、函数、单位算的
@@ -24,8 +24,8 @@ struct SciSheetTools: Sendable {
     private var ground: Ground?
     mutating func show(_ new: [String:CalcValue], of cells: [String:String],_ env: SciEnvironment? = nil) { values = new; texts = cells; whole = cells; ground = env.map(Ground.init); previewError = nil }
     /// 只这一格先算新了
-    mutating func put(_ v: CalcValue, at id: String, of cells: [String:String]) { values[id] = v; texts[id] = cells[id] }
-    mutating func hide() { values = [:]; texts = [:]; whole = [:] }
+    mutating func put(_ v: CalcValue, at id: String, of cells: [String:String]) { values[id] = v; texts[id] = cells[id]; whole = nil }
+    mutating func hide() { values = [:]; texts = [:]; whole = nil }
     /// 这一格上次算出来的数。算过以后又改过字的不作数
     func value(_ id: String, in cells: [String:String]) -> CalcValue? { texts[id] == cells[id] ? values[id] : nil }
     /// 整张算过以后一格都没改过。给了 env 的，变量、函数、单位也得没变过

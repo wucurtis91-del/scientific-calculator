@@ -58,6 +58,7 @@ import Foundation
         switch action {
         case .key(.up): return climbs(-1) || panel.supportsReplay && panel.canGoEarlier
         case .key(.down): return climbs(1) || panel.form.grid != nil || panel.supportsReplay && panel.canGoLater
+        case .pageBy(let by): return panel.form.neighbour(0,by) != nil
         case .key(.flip),.page(.format),.simple,.verify,.manual,.assign,.define: return false
         case .key(let k): return !k.writes || writing.refusal(k) == nil
         case .imaginary: return writing.refusal(.word("i")) == nil
@@ -85,7 +86,10 @@ import Foundation
         if panel.shift { panel.shift = false }
         switch turn {
         case .menu: menuKey(action)
-        case .form: perform(action)
+        case .form:
+            // 只有一格，没有下一格可去，OK 就是算
+            let single = panel.form.fields.count == 1 && panel.form.grid == nil && writing.spot.path.isEmpty
+            perform(action == .ok && single ? .key(.equals) : action)
         case .paused:
             if action == .key(.equals) { if !busy, let pause = panel.solverPause { run(continuing:pause) } }
             else { back() }

@@ -580,6 +580,10 @@ import Foundation
         d.padSend(.key(.back)); d.padSend(n(6)); try test("退一格就又能写",d.panel.error == nil && d.panel.form.values[44] == "6")
         form(.complex); d.padSend(n(1)); for k: CWAction in [.key(.down),.key(.up)] { try test("只有一格，上下键淡着",!d.padTakes(k)) }
         d.padHear(.tab(back:false)); d.padSend(n(2)); try test("只有一格，按 Tab 接着写",d.panel.form.values[0] == "12")
+        for by in [-1,1] { try test("只有一格，翻页键淡着",!d.padTakes(.pageBy(by))) }
+        d.padSend(.ok); try await finish(); try test("只有一格，OK 就是算，得 \(d.panel.report.rows.first?.last?.text ?? "")",d.panel.page == .result && d.panel.report.rows.first?.last?.text == "12")
+        form(.complex); d.padSend(n(1)); d.padSend(.key(.frac)); d.padSend(n(2)); d.padSend(.ok); try test("光标还在分母里，OK 先走出来",d.panel.isForm && d.writing.spot.path.isEmpty)
+        form(.simultaneous); try test("方程组第一行只能往下翻",!d.padTakes(.pageBy(-1)) && d.padTakes(.pageBy(1))); d.padSend(.pageBy(1)); try test("翻到底了换成只能往上",d.padTakes(.pageBy(-1)) && !d.padTakes(.pageBy(1)))
         form(.matrix); let groups = d.panel.form.layout.groups
         if groups.count > 1, groups[0].columns > 1 { d.panel.form.focus(groups[0].fields.count-1); d.padSend(.key(.down)); let at = d.panel.form.selected; d.padSend(.key(.up)); try test("换到下一组再回来，还是原来那格",at >= groups[0].fields.count && d.panel.form.selected == groups[0].fields.count-1) }
         // 结果开着的时候

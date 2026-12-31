@@ -60,10 +60,11 @@ struct PadScreen: View {
 private struct PadForm: View {
     let desk: CalcDesk, wide: CGFloat, high: CGFloat, u: CGFloat
     var body: some View {
-        let line = 64*u
+        // 横着的时候纸高，这一行放大一些，分数和次方看得清；竖着先紧着格子
+        let big = high > 480*u, line = (big ? 88 : 64)*u
         VStack(spacing:0) {
             SciInput(desk:desk,wide:wide,high:high-line,u:u)
-            SciLine(desk:desk,wide:wide,high:line,u:u)
+            SciLine(desk:desk,wide:wide,high:line,u:u*(big ? 1.2 : 1))
                 .overlay(alignment:.top) { Rectangle().fill(Ink.hair.opacity(0.5)).frame(width:wide-24*u,height:1) }
         }
     }

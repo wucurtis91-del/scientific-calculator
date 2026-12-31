@@ -44,7 +44,8 @@ struct PadPaper: View {
             }
         } else {
             VStack(alignment:.leading,spacing:6*u) {
-                CalcNowLine(ink:f.ink,row:row,spot:spot,room:room,high:f.line,u:u,calm:c.say != nil)
+                // 底下整片空白也接得住：手指点得低一点，光标照样去最近的那一处
+                CalcNowLine(ink:f.ink,row:row,spot:spot,room:room,high:f.line,u:u,calm:c.say != nil,below:c.now == nil ? high : 0)
                 VStack(alignment:.trailing,spacing:2*u) {
                     if let say = c.say {
                         Text(desk.tr(say)).font(Ink.font(17*u)).fixedSize(horizontal:false,vertical:true)

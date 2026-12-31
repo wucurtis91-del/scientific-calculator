@@ -6,6 +6,8 @@ import SwiftUI
 struct PhoneRoot: View {
     private var desk: CalcDesk { .now }
     @Environment(\.accessibilityReduceMotion) private var still
+    @State private var before = Before()
+    private final class Before { var board = true }                     // 换页之前键盘露没露着
     private var swap: AnyTransition { .asymmetric(insertion: .opacity.animation(Moves.fade(0.14).after(0.04)), removal: .opacity.animation(Moves.fade(0.06))) }
     var body: some View {
         GeometryReader { g in
@@ -29,7 +31,9 @@ struct PhoneRoot: View {
                 }
                 .frame(width: p.wide, height: p.rest, alignment: .bottomTrailing)
             }
-            .animation(still ? nil : Moves.long(0.34), value: tall)
+            // 键盘一直在眼前才滑过去。从菜单里进来的，它跟着格子一起淡出来，位子先摆好
+            .animation(still || !before.board ? nil : Moves.long(0.34), value: tall)
+            .onChange(of: board, initial: true) { _, now in before.board = now }
             .animation(still ? nil : Moves.fade(0.15), value: desk.panel.page)
             .modifier(CalcHost(u: p.u))
             .frame(width: g.size.width, height: g.size.height)

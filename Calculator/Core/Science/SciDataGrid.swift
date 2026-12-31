@@ -36,6 +36,7 @@ struct SciDataGrid: Sendable {
     var contents: [String:String] = [:]
     var full: String?                                                    // 行数满了还往下走过，当时说的那句话
     var tucked: [String:[String]] = [:]                     // 这会儿没露出来的预计值，跟着各自那一行走。比 x 多出来的也留着
+    var paired: Int?                                                     // 这一行的 x 是刚从空着填起来的
     private(set) var edition = 0                                         // 插过、删过、排过几次。行挪过了，原来那支笔的撤消就不作数
     var groups: [SciGroup] { [.init(title:"",columns:columns.count,fields:fields)] }
     var count: Int { fields.count/columns.count }
@@ -67,6 +68,8 @@ struct SciDataGrid: Sendable {
     mutating func insert(_ i: Int, blank: Bool = false) throws {
         guard count < limit else { throw CalcWoe(say:"当前列表最多可填 \(limit) 行。") }
         guard (0...count).contains(i) else { throw CalcWoe(say:"请先选择一行。") }
+        // 没露出来的预计值也不能给推出表外，不然再也打不开
+        guard i == count || tucked.values.allSatisfy({ ($0.lastIndex { !$0.isEmpty } ?? 0) < limit-1 }) else { throw CalcWoe(say:"当前列表最多可填 \(limit) 行。") }
         edition += 1
         for (id,cells) in tucked where i < count || cells.count == count { tucked[id]!.insert("",at:i) }
         let new = columns.map { $0.id == "freq" ? "1" : blank || $0.id.hasPrefix("verify") ? "" : "0" }
@@ -77,7 +80,8 @@ struct SciDataGrid: Sendable {
     mutating func remove(_ i: Int) {
         guard (0..<count).contains(i) else { return }
         edition += 1
-        for id in tucked.keys { tucked[id]!.remove(at:i); if tucked[id]!.isEmpty { tucked[id] = [""] } }
+        // 底下那一行空着，删掉它不带走没露出来的那一项：那一项还没配上 x
+        if i < count-1 || !blank(i) || i == 0 { for id in tucked.keys { tucked[id]!.remove(at:i); if tucked[id]!.isEmpty { tucked[id] = [""] } } }
         for k in i..<(count-1) { update(row(k+1),at:k) }
         for f in fields.suffix(columns.count) { contents.removeValue(forKey:f.id) }
         fields.removeLast(columns.count)
@@ -150,7 +154,7 @@ extension SciForm {
         }
     }
 
-    func storeCell(at index: Int, in name: String, calc: inout Calculator) throws {
+    mutating func storeCell(at index: Int, in name: String, calc: inout Calculator) throws {
         guard CalcMemory.names.contains(name) else { throw CalcWoe(say:"请选择 A 到 F、x、y 或 z。") }
         let empty = CalcWoe(say:"请先选择有内容的格子。")
         guard canStoreCell(at:index) else { throw empty }
@@ -158,11 +162,13 @@ extension SciForm {
         let value: CalcValue
         if tool == .sheet {
             // 存看得见的那个数：手动模式露着上次重算的，带随机数的再算一遍就变了。正在编辑、看公式的时候按当前输入求值。
-            if index != selected || replace, let displayed = shownValue(field.id), !sheetTools.automatic || sheetTools.current(entries) {
+            // 自动重算还没跟上的（改了别的格子、改了变量），当场把这一格算新，露着的也换成它，存的和看见的还是同一个
+            if index != selected || replace, let displayed = shownValue(field.id), !sheetTools.automatic || sheetTools.current(entries,env) {
                 value = displayed
             } else {
                 guard let v = try SciSheet(entries,env).values(only:[field.id])[field.id] else { throw empty }
                 value = v
+                if sheetTools.automatic { sheetTools.put(v,at:field.id,of:entries) }
             }
         } else {
             value = try env.value(content(field))
@@ -305,7 +311,7 @@ extension SciForm {
         }
         while copy.count < rows.count+start { try copy.insert(copy.count,blank:true) }
         for (r,row) in rows.enumerated() {
-            if tool == .table, col == 0, copy.row(start+r)[0] != row[0] { copy.clearGuesses(row:start+r) }
+            if tool == .table, col == 0, !copy.row(start+r)[0].isEmpty, copy.row(start+r)[0] != row[0] { copy.clearGuesses(row:start+r) }
             for (c,s) in row.enumerated() {
                 copy.contents[copy.fields[selected+r*copy.columns.count+c].id] = s
             }

@@ -91,7 +91,7 @@ struct SciPen: Sendable {
         if tongue.digits { return s }
         guard tongue == .list else { return Calculator.tidy(Substring(s), times: false, variable: variable) }
         // 一列数用空格隔开的，跟一个一个敲一样，一个空格一项。1 2/3 是带分数，3 + 4 是一项
-        return SciData.split(s).map { Calculator.tidy(Substring($0), times: false, list: true).replacingOccurrences(of: #"(?<=[0-9.)%!πe])\s+(?=[0-9.(√πa-zA-Z]|[−-][0-9.(√π])(?!(?i:npr|ncr)\b)"#, with: ",", options: .regularExpression) }.joined(separator: ",")
+        return SciData.split(s).map { Calculator.tidy(Substring($0), times: false, list: true).replacingOccurrences(of: #"(?<=[0-9.)%!πe\x{E000}])\s+(?=[0-9.(√πa-zA-Z]|[−-](?:[0-9.(√π]|mix\(|rep\())(?!(?i:npr|ncr)\b)"#, with: ",", options: .regularExpression) }.joined(separator: ",")
     }
     /// 引用一格。空着的先写等号；会跟旁边的数连成别的，就给它加上括号
     mutating func refer(_ cell: String) {
@@ -136,6 +136,7 @@ struct SciPen: Sendable {
         calc.scientificKey = scientific && !tongue.digits
     }
     var inserting: Bool { get { calc.inserting } set { calc.inserting = newValue } }
+    var overwrite: Bool { get { calc.overwrite } set { calc.overwrite = newValue } }
     /// 敲了一半的 si，离开这一格之前收好
     mutating func settle() { if !calc.pending.isEmpty { change { $0.collect() } } }
 
@@ -217,6 +218,7 @@ extension SciForm {
         if let old, old.tool == tool, old.field == field?.id, old.tongue == tongue, old.edition == edition, old.text == raw, replace || old.offset == offset { return old }
         var p = SciPen(tool: tool, field: field?.id ?? "", tongue: tongue, text: raw, angle: angle, scientific: scientific, edition: edition)
         if !replace { p.seek(offset) }
+        if let old, old.tool == tool { p.overwrite = old.overwrite }     // 改写开着的，换一格还开着
         return p
     }
     /// 用笔改一下选中的那一格，写回文本。fresh：刚选中这一格，还没动过。按数字是重新写，按乘除、次方是接着写

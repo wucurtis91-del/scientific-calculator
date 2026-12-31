@@ -99,7 +99,7 @@ struct SciForm: Sendable {
     mutating func focus(_ index: Int) {
         let list = fields
         guard list.indices.contains(index) else { return }
-        tableEdit = nil; grid?.full = nil
+        tableEdit = nil; grid?.full = nil; grid?.paired = nil
         selected = index; offset = content(list[index]).count; replace = true
     }
     mutating func advance(_ by: Int = 1) {
@@ -146,7 +146,10 @@ struct SciForm: Sendable {
         if var data = grid, let previous = data.contents[f.id] {
             data.contents[f.id] = raw
             if tool == .table, previous != raw, selected%data.columns.count == 0 {
-                data.clearGuesses(row:selected/data.columns.count)
+                // 空着的 x 头一回填，是给旁边写好的预计值配上，不清；改掉原来的 x 才清
+                let row = selected/data.columns.count
+                if previous.isEmpty, !cleared { data.paired = row }
+                if data.paired != row { data.clearGuesses(row:row) }
             }
             grid = data
         } else {

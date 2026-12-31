@@ -801,7 +801,9 @@ extension Calculator {
         }
         swap("(?<=[0-9])\u{202F}(?=[0-9]{3})", "")                         // 三位一分隔的那个窄空格
         t = mixed(t, list: list)
-        swap(#"^([−-]?[0-9]+\.[0-9]*)\(([0-9]+)\)(?=\s*(?:[×*xX]\s*10\s*(?:\^\s*\(?\s*[+\-−]?[0-9]+\s*\)?|[⁺⁻]?[⁰¹²³⁴-⁹]+)\s*)?$)"#, "rep($1,$2)")      // 整段是 0.1(6) 这种循环小数，后面还可以乘十的几次方。0.5(2)×101 是普通的乘法
+// 开头是 0.1(6) 这种循环小数：后面没有了，或者乘着十的几次方（再后面写什么都行）。0.5(2)×101 是普通的乘法。一列数里空格隔开的每一项各认各的
+        let head = list ? #"(?:^|(?<=\s))"# : "^", next = list ? #"|\s+(?:[0-9.(√π]|[−-][0-9.(√πmr]|mix\()"# : ""
+        swap(head+#"([−-]?[0-9]+\.[0-9]*)\(([0-9]+)\)(?=\s*$|\s*[×*·⋅xX]\s*10\s*[\^⁻⁺⁰¹²³⁴-⁹]"#+next+")", "rep($1,$2)")
         swap("([0-9]\\.?)[eE]([+\\-−]?[0-9])", "$1E$2")
         // 6.02x10^23 的 x 不管在哪儿都是乘号。认出一个，同一段里两个数中间的 x 也是；函数里的不动，那是自变量
         let left = #"(?<=[0-9.)π\]⁰¹²³⁴-⁹])\s*[xX]\s*"#, was = t
@@ -888,11 +890,15 @@ extension Calculator {
             let over = overwrite; overwrite = false                      // 前一个字落下时已经盖掉过一个，不再多盖
             line.back(); hit(.cw(mark)); overwrite = over; return
         }
-        // 2E$1 的 E 是一列，不是乘十的几次方。×10ˣ 那颗键设成 ×10^ 的，前面替他补的乘号也拿掉
-        if tongue == .sheet, c == "$", word.isEmpty, line.here.isEmpty, let s = line.spot.path.last, case .call(let f, _) = CalcLine.get(line.row, line.spot.path.dropLast())[s.i], f == .exponent || f == .ten {
-            line.back(); if soft.count > line.spot.path.count { soft.removeLast() }
+        // 2E$1 的 E 是一列，不是乘十的几次方。×10ˣ 那颗键设成 ×10^ 的，前面替他补的乘号也拿掉。自己按 ×10ˣ 进去的（没有 soft 那一层）不动
+        if tongue == .sheet, c == "$", word.isEmpty, line.here.isEmpty, soft.last == false, soft.count == line.spot.path.count, let s = line.spot.path.last, case .call(let f, _) = CalcLine.get(line.row, line.spot.path.dropLast())[s.i], f == .exponent || f == .ten {
+            line.back(); soft.removeLast()
             if f == .ten, line.spot.at > 1, line.here[line.spot.at - 1].is(.mul) { line.back() }
             hit(.word("E")); hit(.word("$")); return
+        }
+        // A1E−2：E 后面是正负号就不是一列，还是 1 乘十的负二次方
+        if tongue == .sheet, "+-−".contains(c), word.isEmpty, now == nil, line.spot.at > 1, line.here[line.spot.at - 1].is(.word("E")), line.here[line.spot.at - 2].figure {
+            line.back(); hit(.scientific); mark(); if c != "+" { hit(.minus) }; return
         }
         if tongue.digits, c.isASCII, c.isLetter { digit(c); return }
         if tongue.digits, word == "b" || word == "d", c.isASCII, c.isNumber { let name = word; word = ""; hit(.word(name)) }      // HEX 里小写的 d10 是十进制的 10
@@ -922,7 +928,7 @@ extension Calculator {
             }
             if let mark { finish(); if mark.infixMark { out() }; hit(.cw(mark)); return }
         }
-        if !tongue.digits, c == "E" && word.isEmpty || word == "e" && (c.isASCII && c.isNumber || variables && "+-−".contains(c)), now == nil, line.spot.at > 0, case .sign(let s) = line.here[line.spot.at - 1], s.figure, !rowed {      // 1E5，敲的 1e5 也是：数、e、数连着，没有人要的是 1 × e × 5
+        if !tongue.digits, c == "E" && word.isEmpty || word == "e" && (c.isASCII && c.isNumber || variables && "+-−".contains(c)), now == nil, line.spot.at > 0, case .sign(let s) = line.here[line.spot.at - 1], s.figure, !rowed || "+-−".contains(c) {      // 1E5，敲的 1e5 也是：数、e、数连着，没有人要的是 1 × e × 5
             word = ""; hit(.scientific); mark(); if let n = c.wholeNumberValue { hit(.digit(n)) } else if "-−".contains(c) { hit(.minus) }; return
         }
         if variables, "ABCDEFxyz".contains(c), names.contains(where: { $0.name == word }),

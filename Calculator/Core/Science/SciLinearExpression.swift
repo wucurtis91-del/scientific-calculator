@@ -53,12 +53,11 @@ enum SciLinearTerm {
         }
     }
 
+    private static let calls = CalcTongue.callers.union(Calculator.names.map(\.name)).union(SciEnvironment.scalarCalls).union(["abs","sqrt"]).reduce(into:Set<String>()) { if $1.count > 1 { $0.insert($1.lowercased()) } }
     static func evaluate(_ text: String, env: SciEnvironment, read: (String) throws -> Self) throws -> Self {
         var p = try SciTokens(text.replacingOccurrences(of:"⁻¹",with:"^(-1)")
             .replacingOccurrences(of:"•",with:"·").replacingOccurrences(of:"⋅",with:"·"))
         var depth = 0
-        // x·Det(MatA) 连着写是 xDet(MatA)，前面的 x 是变量。AB(1+2) 是 A 乘 B 乘括号
-        let calls = Set(CalcTongue.callers.map { $0.lowercased() } + ["abs"])
         let registers = ["MatAns","VctAns","MatA","MatB","MatC","MatD","VctA","VctB","VctC","VctD"]
         // 省略乘号的乘法先于排列组合，再是点积，点积先于普通乘除。
         let dot = 3, choose = 4, implied = 5, power = 6
@@ -83,12 +82,12 @@ enum SciLinearTerm {
                 let token = p.pop("√") ? "sqrt" : p.read(\.isLetter).lowercased()
                 if SciEnvironment.literalCalls.contains(token) {
                     a = try .scalar(env.value(token+p.enclosed()))
-                } else if token != "e", !(token.count == 1 && CalcMemory.names.contains(String(c))),
-                          !(CalcMemory.names.contains(String(c)) && !calls.contains(token) && (calls.contains(String(token.dropFirst())) || p.chars[start..<p.index].allSatisfy { CalcMemory.names.contains(String($0)) })), p.pop("(") {
+                } else if Self.calls.contains(token) || c != "e" && !CalcMemory.names.contains(String(c)), p.pop("(") {
                     let first = try expression(), second = try p.pop(",") ? expression() : nil
                     try p.close()
                     a = try first.call(token,second,env)
-                } else if CalcMemory.names.contains(String(c)) || c == "e" {
+                } else if c == "e" || CalcMemory.names.contains(String(c)) {
+                    // 连着写的 Blog(2,8)、xDet(MatA)、AB(1+2)：开头那个字母是变量，后面的另读
                     p.index = start+1
                     a = try .scalar(c == "e" ? .e : env.memory.realValue(String(c)))
                 } else { throw CalcWoe(say:"无法识别 \(token)。请检查变量名或函数括号。") }

@@ -169,6 +169,7 @@ struct SciSheetWatch: View {
             }
     }
 
+    @MainActor private static var done: PreviewKey?                      // 露着的数是照哪一份算的
     private struct PreviewKey: Equatable {
         let cells: [String:String], automatic: Bool, angle: CalcAngle
         let variables: [String:CalcValue], functions: [CalcCall:CalcRow], ans: CalcValue?
@@ -186,14 +187,15 @@ struct SciSheetWatch: View {
             if key.automatic { desk.panel.form.sheetTools.hide() }
             return
         }
-        guard key.automatic else { return }
+        // 手机转屏整页重摆，字和变量都没动过的不重算，带随机数的格子不跟着变
+        guard key.automatic, Self.done != key || !form.sheetTools.current(key.cells) else { return }
         do {
             try await Task.sleep(for:.milliseconds(160))
-            let snapshot = SciSheet(key.cells,env)
+            let start = env, snapshot = SciSheet(key.cells,start)
             let task = Task.detached(priority:.userInitiated) { try CalcRoom.deep { try snapshot.values() } }
             let values = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
             guard !Task.isCancelled, key == previewKey, form.tool == .sheet else { return }
-            desk.panel.form.sheetTools.show(values,of:key.cells)
+            desk.panel.form.sheetTools.show(values,of:key.cells,start); Self.done = key
         } catch {
             guard !Task.isCancelled, key == previewKey, form.tool == .sheet else { return }
             desk.panel.form.sheetTools.hide()

@@ -115,7 +115,7 @@ import SwiftUI
         } catch { panel.error = Self.message(error) }
     }
     func storeCell(at index: Int, in name: String) {
-        stop(); stored = ""
+        stop(); settle(); stored = ""
         do {
             try panel.form.storeCell(at:index,in:name,calc:&c)
             stored = name + " = " + prefs.registerText(name,in:c.memory)
@@ -191,7 +191,7 @@ import SwiftUI
         let text = source.replacingOccurrences(of:"\r\n",with:"\n").replacingOccurrences(of:"\r",with:"\n").components(separatedBy:"\n")
             .map { $0.components(separatedBy:"\t").map { SciPen.cleaned(plain($0),tongue,angle:unit) }.joined(separator:"\t") }.joined(separator:"\n")
         let before = panel.form
-        defer { pasted = .init(other:before,now:panel.form); pen = writing }
+        defer { let step = SciPaste(other:before,now:panel.form); if !step.still(before) { pasted = step }; pen = writing }      // 没粘成的不算一步，上一次的还撤得回来
         let rows = text.split(whereSeparator:\.isNewline).map { $0.components(separatedBy:"\t") }
         do { if try panel.form.pasteGrid(text) { return } }
         catch { panel.error = Self.message(error); return }

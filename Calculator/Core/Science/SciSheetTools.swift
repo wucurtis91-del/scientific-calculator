@@ -15,14 +15,26 @@ struct SciSheetTools: Sendable {
     private var texts: [String:String] = [:]                             // values 是照哪几格的字算出来的
     var previewError: String?
 
-    mutating func show(_ new: [String:CalcValue], of cells: [String:String]) { values = new; texts = cells; previewError = nil }
+    /// 除了格子里的字，还照着哪些变量、函数、单位算的
+    private struct Ground: Equatable, Sendable {
+        let angle: CalcAngle, variables: [String:CalcValue], functions: [CalcCall:CalcRow], ans: CalcValue?
+        init(_ env: SciEnvironment) { angle = env.angle; variables = env.memory.values; functions = env.memory.functions; ans = env.ans }
+    }
+    private var ground: Ground?
+    mutating func show(_ new: [String:CalcValue], of cells: [String:String],_ env: SciEnvironment? = nil) { values = new; texts = cells; ground = env.map(Ground.init); previewError = nil }
+    /// 只这一格先算新了
+    mutating func put(_ v: CalcValue, at id: String, of cells: [String:String]) { values[id] = v; texts[id] = cells[id] }
     mutating func hide() { values = [:]; texts = [:] }
     /// 这一格上次算出来的数。算过以后又改过字的不作数
     func value(_ id: String, in cells: [String:String]) -> CalcValue? { texts[id] == cells[id] ? values[id] : nil }
-    /// 算过以后一格都没改过
-    func current(_ cells: [String:String]) -> Bool { texts == cells }
-    /// 填的就是一个数：照写的留着、照写的露着，点在哪两位中间，光标就落在哪
-    static func literal(_ s: String) -> Bool { s.range(of: #"^[−-]?([0-9]+\.?[0-9]*|\.[0-9]+)$"#, options: .regularExpression) != nil }
+    /// 算过以后一格都没改过。给了 env 的，变量、函数、单位也得没变过
+    func current(_ cells: [String:String],_ env: SciEnvironment? = nil) -> Bool { texts == cells && (env == nil || ground == nil || ground == env.map(Ground.init)) }
+    /// 填的就是一个数：照写的留着、照写的露着，点在哪两位中间，光标就落在哪。常数只算十位，写得更长的会舍掉，露着的就得是舍过的
+    static func literal(_ s: String) -> Bool {
+        guard s.range(of: #"^[−-]?([0-9]+\.?[0-9]*|\.[0-9]+)$"#, options: .regularExpression) != nil else { return false }
+        let digits = s.filter(\.isNumber).drop { $0 == "0" }
+        return digits.count - digits.reversed().prefix { $0 == "0" }.count <= 10
+    }
 
     mutating func resetSelection() {
         clipboard = nil; selection = nil; previewError = nil; hide()
@@ -143,7 +155,7 @@ extension SciForm {
 
     mutating func refreshSheet(env: SciEnvironment) throws {
         let values = try SciSheet(entries,env).values()
-        sheetTools.show(values,of:entries)
+        sheetTools.show(values,of:entries,env)
     }
     /// 常数定下来写成什么。填的就是一个数的不改写，12.34 不变成 617/50
     private static func frozen(_ text: String,_ v: CalcValue) -> String { SciSheetTools.literal(text) ? text : v.written }

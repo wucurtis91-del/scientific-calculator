@@ -102,7 +102,7 @@ import SwiftUI
             c = value; calculation = nil; busy = false; turning = nil; keepAngle(); names.forEach(keep)
         }
     }
-    func place(_ s: CalcSpot) { if calculation != nil { stop() }; browse = nil; c.place(s) }
+    func place(_ s: CalcSpot) { if calculation != nil { stop() }; if panel.shift { panel.shift = false }; browse = nil; c.place(s) }
     func recall(_ p: Calculator.Past, at spot: CalcSpot? = nil) { if calculation != nil { stop() }; undo = c; freshLine(); c.recall(p); if let spot { c.place(spot) }; taps += 1 }
     func take(_ v: CalcValue) { if calculation != nil { stop() }; undo = c; freshLine(); c.take(v); taps += 1 }
     func type(_ s: String) {

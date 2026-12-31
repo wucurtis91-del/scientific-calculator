@@ -331,7 +331,7 @@ import Foundation
         try pad(); try await beside(); try await reviewed()
         try await deep()
         try await turning()
-        try await fields(); try await touch(); try await inside(); try await twin()
+        try await fields(); try await touch(); try await inside(); try await twin(); try numbers(); try await review()
         let homes = d.layout.apps.prefix(12)
         for app in homes {
             d.go(.home)
@@ -743,7 +743,7 @@ import Foundation
             if how == 1 { try d.panel.form.sortColumn(descending:false,env:.init()) } else if how == 2 { d.panel.form.removeRow() } else if how == 3 { d.panel.form.clearRows() } else if how == 4 { d.panel.form.clearGuesses() }
             else if how == 5 { d.panel.form.focus(2); d.padHear(.down); d.panel.form.closeGrid(); try d.panel.form.openGrid(); d.panel.form.focus(2); d.padHear(.down) } else if how == 6 { d.panel.form.focus(2); d.padHear(.down); d.padHear(.text("3")) }
             d.panel.form.closeGrid(); let got = ["tableX","verifyG"].map { d.panel.form.entries[$0] ?? "" }
-            try test("多填的预计值：\(["进去看一眼","排序","删行","清空","清预计值","走到底没写","补上第三个 x"][how]) \(got)",got == [["2,1","4,2,6"],["1,2","2,4,6"],["1","2,6"],["",""],["2,1",""],["2,1","4,2,6"],["2,1,3","4,2,"]][how])           // 写了 x，那一行的预计值清掉，显示着的时候也这样
+            try test("多填的预计值：\(["进去看一眼","排序","删行","清空","清预计值","走到底没写","补上第三个 x"][how]) \(got)",got == [["2,1","4,2,6"],["1,2","2,4,6"],["1","2,6"],["",""],["2,1",""],["2,1","4,2,6"],["2,1,3","4,2,6"]][how])          // 空着的 x 头一回填，配上原来写好的预计值，不清
         }
         // 表格里的随机数，存的是看见的那个
         form(.sheet); say("=Ran#"); try d.panel.form.confirmCell(env:.init()); tap("计算"); try await finish(); if !d.panel.isForm { d.back() }

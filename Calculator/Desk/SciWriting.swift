@@ -14,9 +14,10 @@ struct SciPaste {
     var writing: SciPen {
         var p = panel.form.pen(c.angle,scientific:c.scientificKey,after:pen)
         p.turn(c.angle,scientific:c.scientificKey)
+        if p.overwrite, !prefs.io.linear { p.overwrite = false }
         return p
     }
-    var inserting: Bool { panel.isForm ? pen?.inserting == true : c.inserting || c.overwrite }
+    var inserting: Bool { panel.isForm ? pen?.inserting == true || pen?.overwrite == true : c.inserting || c.overwrite }
     private var sheetEnvironment: SciEnvironment { .init(angle:c.angle,memory:c.memory,ans:c.ans) }
 
     private func touched() { stop(); panel.error = nil; stored = ""; tapped() }
@@ -97,7 +98,7 @@ struct SciPaste {
         }
         pencil { p,_ in p.undo() }
     }
-    func placePen(_ s: CalcSpot) { touched(); pencil { p,_ in p.place(s) } }
+    func placePen(_ s: CalcSpot) { touched(); if panel.shift { panel.shift = false }; pencil { p,_ in p.place(s) } }
 
     /// 去另一格。表格里没写等号的是固定下来的数，按键走开跟手点开一样，走之前先算好
     private func land(_ i: Int) {
@@ -107,7 +108,7 @@ struct SciPaste {
     }
     /// 点了一格，光标落在点的那一处。表格里正在选引用、选填充范围的，点的是终点
     func pick(_ i: Int, at spot: CalcSpot? = nil) {
-        touched()
+        touched(); if panel.shift { panel.shift = false }
         func put() { pencil { p,_ in if let spot { p.place(spot) } } }
         let choosing = panel.form.sheetTools.selection != nil
         if i == panel.form.selected, !choosing { put(); return }         // 选中了再点一下，接着原来的写
@@ -180,13 +181,15 @@ struct SciPaste {
             if let v = try? CalcValue.scalar(SciConstant.groups[i].1[j].value(second:prefs.second)) { write(v) }
         case .undo: returnToForm(); undoWriting()
         case .boundary(let after): touched(); pencil { p,_ in p.boundary(after:after) }
-        case .insert: touched(); pencil { p,_ in p.inserting.toggle() }
+        case .insert:
+            let over = prefs.io.linear                                   // 跟主屏一样：一行写的切成一直改写，立体写的只包后面那一个
+            touched(); pencil { p,_ in if over { p.overwrite.toggle() } else { p.inserting.toggle() } }
         case .ok: if writing.spot.path.isEmpty { advance() } else { write(.right) }
         case .pageBy(let by): touched(); for _ in 0..<3 { if let i = panel.form.neighbour(0,by) { land(i) } }
         case .approximate: settle(); run()
         case .page(.format): refuse("算出结果后再选格式。")
         case .back:
-            if panel.isForm, pen?.inserting == true { touched(); pencil { p,_ in p.inserting = false } } else { back() }
+            if inserting, panel.isForm { touched(); pencil { p,_ in p.inserting = false; p.overwrite = false } } else { back() }
         case .simple,.verify,.manual,.assign,.define: break
         default: return false
         }

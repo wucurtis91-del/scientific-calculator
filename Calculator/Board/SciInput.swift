@@ -38,13 +38,17 @@ struct SciInput: View {
     @State private var seen = Seen()
     private final class Seen { var view = CGRect.zero }                  // 这会儿看得见里头的哪一块
     /// 左右也能滚的那种，格子在哪自己算：五列的格子是一排排现画的，scrollTo 只认得在哪一排。center：放到中间；不是的话露全了就行
+    private var spot: CGRect {
+        let step = (span-18*u+4*u)/5, tall: CGFloat = tight ? 46 : 52, edge = (tight ? 6 : 9)*u
+        return CGRect(x:9*u+step*CGFloat(form.selected%5),y:edge+(tall+4)*u*CGFloat(form.selected/5),width:step-4*u,height:tall*u)
+    }
     private func glide(center: Bool, quick: Bool = false) {
-        let v = seen.view, step = (span-18*u+4*u)/5, tall: CGFloat = tight ? 46 : 52, edge = (tight ? 6 : 9)*u, rows = (form.fields.count+4)/5
+        let v = seen.view, cell = spot, edge = (tight ? 6 : 9)*u, rows = CGFloat((form.fields.count+4)/5)
         func to(_ from: CGFloat,_ long: CGFloat,_ at: CGFloat,_ room: CGFloat,_ all: CGFloat) -> CGFloat {
             min(max(0,center ? from+(long-room)/2 : min(max(at,from+long+9*u-room),from-9*u)),max(0,all-room))
         }
-        let x = to(9*u+step*CGFloat(form.selected%5),step-4*u,v.minX,v.width,span)
-        let y = to(edge+(tall+4)*u*CGFloat(form.selected/5),tall*u,v.minY,v.height,edge*2+(tall+4)*u*CGFloat(rows)-4*u)
+        let x = to(cell.minX,cell.width,v.minX,v.width,span)
+        let y = to(cell.minY,cell.height,v.minY,v.height,edge*2+(cell.height+4*u)*rows-4*u)
         withAnimation(still || quick ? nil : Moves.step) { place.scrollTo(x:x,y:y) }
     }
     private var editor: some View {
@@ -77,8 +81,9 @@ struct SciInput: View {
                     }.padding(.horizontal,9*u).padding(.vertical,(tight ? 6 : 9)*u).frame(width:loose ? span : nil)
                 }.modifier(Loosely(on:loose,place:$place) { now in
                     // 转过来、弹出一句话，看得见的那块大小变了：正在写的那一格跟着露出来
-                    let fresh = seen.view.size != now.size; seen.view = now
-                    if fresh, now.width > 0 { Task { glide(center:false,quick:true) } }
+                    // 自己滚去看别处的，不拉回来：原来就看不见那一格的不管
+                    let old = seen.view, fresh = old.size != now.size, kept = old.width == 0 || abs(old.width-now.width) > 1 || old.intersects(spot); seen.view = now
+                    if fresh, kept, now.width > 0 { Task { glide(center:false,quick:true) } }
                 }).scrollBounceBehavior(.basedOnSize,axes:loose ? [.vertical,.horizontal] : .vertical).modifier(SoftEnds(tall:18*u))
                 .onScrollPhaseChange { _,now in if now == .tracking || now == .interacting { settling?.cancel() } }
                 .safeAreaInset(edge:.bottom,spacing:0) { notice.allowsHitTesting(false).animation(still ? nil : Moves.fade(0.12),value:desk.panel.error ?? desk.stored) }

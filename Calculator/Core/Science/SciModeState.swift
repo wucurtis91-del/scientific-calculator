@@ -76,7 +76,7 @@ extension SciForm {
         }
         if !result.registerValues.isEmpty { confirmElements(result.registerValues) }
         if let values = result.sheet {
-            sheetTools.show(values,of:entries)
+            sheetTools.show(values,of:entries,context)
         }
         if tool == .table { tableEdit = nil }
         if let xs = result.tableInputs { entries["tableX"] = xs }

@@ -796,14 +796,16 @@ extension Calculator {
     static func tidy(_ s: Substring, times: Bool = true, list: Bool = false, variable: Bool = false) -> String {
         var t = s.trimmingCharacters(in: .whitespaces); while let c = t.last, "。．.，,；;、".contains(c) { t.removeLast() }
         func swap(_ r: String, _ to: String) { t = t.replacingOccurrences(of: r, with: to, options: .regularExpression) }
-        if t.range(of:#"(?i)\b(log|gcd|lcm|mix|rep|rndfix|ranint#?|dms|pol|rec|root|sum|prod|integral|diff|d/dx)\s*[(（]"#,options:.regularExpression) == nil {
+        // 函数里的逗号隔开两个数。前面连着变量的也是函数：Blog(2,128)
+        if t.range(of:#"(?i)(log|gcd|lcm|mix|rep|rndfix|ranint#?|dms|pol|rec|root|sum|prod|integral|diff|d/dx)\s*[(（]"#,options:.regularExpression) == nil {
             swap("(?<=[0-9])[,，](?=[0-9]{3}(?![0-9]))", "")
         }
         swap("(?<=[0-9])\u{202F}(?=[0-9]{3})", "")                         // 三位一分隔的那个窄空格
         t = mixed(t, list: list)
-// 开头是 0.1(6) 这种循环小数：后面没有了，或者乘着十的几次方（再后面写什么都行）。0.5(2)×101 是普通的乘法。一列数里空格隔开的每一项各认各的
-        let head = list ? #"(?:^|(?<=\s))"# : "^", next = list ? #"|\s+(?:[0-9.(√π]|[−-][0-9.(√πmr]|mix\()"# : ""
+// 开头是 0.1(6) 这种循环小数：后面没有了，或者乘着十的几次方（再后面写什么都行）。0.5(2)×101、1 + 0.5(2) 是普通的乘法。一列数里空格隔开的每一项各认各的
+        let head = list ? #"(?:^|(?<=[0-9.)%!πe⁰¹²³⁴-⁹]\s{1,20}))"# : "^", next = list ? #"|\s+"# + fresh : ""
         swap(head+#"([−-]?[0-9]+\.[0-9]*)\(([0-9]+)\)(?=\s*$|\s*[×*·⋅xX]\s*10\s*[\^⁻⁺⁰¹²³⁴-⁹]"#+next+")", "rep($1,$2)")
+        swap(#"(?<![0-9.A-Za-z$])([0-9]+\.)\(([0-9]+)\)"#, "rep($1,$2)")      // 小数点后面直接是括号，不管在哪儿都是循环小数
         swap("([0-9]\\.?)[eE]([+\\-−]?[0-9])", "$1E$2")
         // 6.02x10^23 的 x 不管在哪儿都是乘号。认出一个，同一段里两个数中间的 x 也是；函数里的不动，那是自变量
         let left = #"(?<=[0-9.)π\]⁰¹²³⁴-⁹])\s*[xX]\s*"#, was = t
@@ -816,6 +818,8 @@ extension Calculator {
             let n = named ? nil : tiny.firstIndex(of: c), sign = named ? nil : c == "⁻" ? "-" : c == "⁺" ? "+" : nil; if n != nil || sign != nil { if !run { out += "^"; run = true }; out += n.map(String.init) ?? sign! } else { if run { out.append(Self.out); run = false }; out.append(c) } }
         return out + (run ? String(Self.out) : "")
     }
+    /// 一列数里，空格后面是这些就是新的一项。接着写运算符的还是同一项
+    static let fresh = #"(?=[0-9.(√πa-zA-Z]|[−-](?:[0-9.(√π]|mix\(|rep\())(?!(?i:npr|ncr)\b)"#
     /// 带分数 1 2/3，不能连成 12/3。10 000/250、1 234 567/100 里的空格是三位一分，不是带分数；1 234 1/2 两样都有。list：一列数，前面空格隔开的是另一项
     private static func mixed(_ s: String, list: Bool) -> String {
         let c = Array(s); var out = "", i = 0
@@ -892,13 +896,15 @@ extension Calculator {
         }
         // 2E$1 的 E 是一列，不是乘十的几次方。×10ˣ 那颗键设成 ×10^ 的，前面替他补的乘号也拿掉。自己按 ×10ˣ 进去的（没有 soft 那一层）不动
         if tongue == .sheet, c == "$", word.isEmpty, line.here.isEmpty, soft.last == false, soft.count == line.spot.path.count, let s = line.spot.path.last, case .call(let f, _) = CalcLine.get(line.row, line.spot.path.dropLast())[s.i], f == .exponent || f == .ten {
+            let over = overwrite; overwrite = false                      // E 落下时已经盖掉过一个，换个读法不再多盖
             line.back(); soft.removeLast()
             if f == .ten, line.spot.at > 1, line.here[line.spot.at - 1].is(.mul) { line.back() }
-            hit(.word("E")); hit(.word("$")); return
+            hit(.word("E")); overwrite = over; hit(.word("$")); return
         }
         // A1E−2：E 后面是正负号就不是一列，还是 1 乘十的负二次方
         if tongue == .sheet, "+-−".contains(c), word.isEmpty, now == nil, line.spot.at > 1, line.here[line.spot.at - 1].is(.word("E")), line.here[line.spot.at - 2].figure {
-            line.back(); hit(.scientific); mark(); if c != "+" { hit(.minus) }; return
+            let over = overwrite; overwrite = false
+            line.back(); hit(.scientific); overwrite = over; mark(); if c != "+" { hit(.minus) }; return
         }
         if tongue.digits, c.isASCII, c.isLetter { digit(c); return }
         if tongue.digits, word == "b" || word == "d", c.isASCII, c.isNumber { let name = word; word = ""; hit(.word(name)) }      // HEX 里小写的 d10 是十进制的 10

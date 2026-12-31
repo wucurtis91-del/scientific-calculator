@@ -12,7 +12,7 @@ struct SciLine: View {
     }
     var body: some View {
         let form = desk.panel.form, pen = desk.writing, name = title(form) + desk.tr(form.active?.name ?? "")
-        let store = form.canStoreCell(at:form.selected), pending = pen.calc.pending
+        let store = desk.canStore(form.selected), pending = pen.calc.pending
         let worth = form.replace && pen.text.hasPrefix("=") ? form.active.flatMap { form.shownValue($0.id) } : nil, tail = 92*u
         let label = min(wide*0.3,name.reduce(10*u) { $0 + ($1.isASCII ? 8.4 : 14.5)*u }), room = wide - 24*u - label - (store ? 36*u : 0) - (pending.isEmpty ? 0 : 54*u) - (worth == nil ? 0 : tail+8*u)
         HStack(spacing:0) {

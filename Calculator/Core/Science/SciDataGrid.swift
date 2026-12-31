@@ -139,17 +139,18 @@ extension SciForm {
     }
     // 存储的是选中格的数值，
     // 不能要求整张表已填完，也不能把一列逗号分隔的数据当成一个数。
-    func canStoreCell(at index: Int) -> Bool {
+    /// typing：这一格还有没收好的字母（单独一个 e，等着看是不是 exp），存之前会先收好
+    func canStoreCell(at index: Int, typing: Bool = false) -> Bool {
         guard fields.indices.contains(index) else { return false }
         let field = fields[index], raw = content(field)
-        guard !raw.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { return false }
+        guard typing || !raw.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { return false }
         if let grid { return !grid.columns[index%grid.columns.count].id.hasPrefix("verify") }
         switch tool {
         case .sheet,.ratio: return true
         case .matrix,.vector,.simultaneous: return field.id.contains("/")
         case .polynomial,.inequality: return field.id.hasPrefix("power")
         case .stats,.regression,.table,.binomialPD,.binomialCD,.poissonPD,.poissonCD:
-            return dataColumns.contains(where:{ $0.id == field.id && !$0.id.hasPrefix("verify") }) && SciData.split(raw).count == 1
+            return dataColumns.contains(where:{ $0.id == field.id && !$0.id.hasPrefix("verify") }) && SciData.split(raw).count <= 1
         default: return false
         }
     }

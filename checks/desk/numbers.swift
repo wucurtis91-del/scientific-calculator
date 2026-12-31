@@ -86,6 +86,36 @@ extension KeyProof {
         let roll = d.panel.form.shownValue("C1")!.d; d.storeCell(at:2,in:"C"); try test("什么都没改，随机数存露着的那个",d.c.memory.values["C"]?.d == roll)
         try d.panel.form.refreshSheet(env:.init(angle:.degree,memory:d.c.memory,ans:d.c.ans)); d.storeCell(at:1,in:"x"); d.storeCell(at:0,in:"y")
         try test("改了变量马上存，得 \(d.c.memory.values["y"]?.plain ?? "空")",d.c.memory.values["y"]?.d == 8 && d.panel.form.shownValue("A1")?.d == 8)
+        // 整张算过再改变量，也不拿旧的
+        restart(); form(.sheet); d.c.memory.values["x"] = try .scalar(1.0); d.panel.form.entries = ["A1":"=x+1","B1":"7"]; d.panel.form.focus(5); d.pen = d.writing; d.run(); try await finish(); d.perform(.back)
+        try test("整张算完回来，A1 是 \(d.panel.form.shownValue("A1")?.plain ?? "空")",d.panel.isForm && d.panel.form.shownValue("A1")?.d == 2)
+        d.storeCell(at:1,in:"x"); d.storeCell(at:0,in:"y"); try test("整张算过再改 x，得 \(d.c.memory.values["y"]?.plain ?? "空")",d.c.memory.values["y"]?.d == 8)
+        // 先存刚改的那一格，再存用到它的一格：补算一格不等于整张算过
+        restart(); form(.sheet); d.c.memory.values["x"] = try .scalar(7.0); d.panel.form.entries = ["A1":"2","B1":"=A1+1"]; d.panel.form.focus(0); d.pen = d.writing; try d.panel.form.refreshSheet(env:.init(angle:.degree,memory:d.c.memory,ans:d.c.ans))
+        d.write(.clear); keys(.digit(7)); d.enter(); d.storeCell(at:0,in:"x"); d.storeCell(at:1,in:"y"); try test("先存 A1 再存 B1，得 \(d.c.memory.values["y"]?.plain ?? "空")",d.c.memory.values["y"]?.d == 8)
+        // 变量连着函数，粘贴时三位数不当成千分位
+        for tool: SciTool? in [nil,.matrix,.polynomial] {
+            for (text,want) in [("Blog(2,128)",14),("Bgcd(100,250)",100),("1,234+1",1235)] as [(String,Double)] {
+                restart(); if let tool { form(tool) }; d.c.memory.values["B"] = try .scalar(2.0); if tool == nil { d.paste(text) } else { d.write(pasted:text) }
+                let got: Double? = if tool == nil { { d.press(.equals); return d.c.now?.value.d }() } else { try? SciEnvironment(angle:.degree,memory:d.c.memory,ans:nil).value(d.writing.text).d }
+                try test("粘贴 \(text) 到\(tool?.rawValue ?? "算式")，得 \(got ?? .nan)",near(got,want))
+            }
+        }
+        // 一列数里的循环小数：后面是函数、常数也认；前面是运算符的不认，跟不写空格一样
+        for (text,want) in [("0.(3) sin(30)",[1.0/3,0.5]),("0.(3) e",[1.0/3,exp(1)]),("2² 0.1(6) −0.(6)",[4,1.0/6,-2.0/3]),("1 + 0.5(2)",[2]),("1+0.5(2)",[2]),("1 + 0.(3)",[4.0/3]),("0.(3)+1 2",[4.0/3,2])] as [(String,[Double])] {
+            restart(); d.change(.degree); form(.stats); d.write(pasted:text); let items = SciData.split(d.writing.text), got = items.compactMap { try? SciEnvironment().value($0).d }
+            try test("一列数粘贴 \(text)，得 \(got)",got.count == want.count && items.count == want.count && zip(got,want).allSatisfy { near($0,$1) })
+        }
+        // 改写着的时候换 E 的读法，不多盖一个
+        for (typed,want) in [("E-2","=(A1×10^(−2))45"),("E$1","=A1(E$1)")] {
+            restart(); form(.sheet); let was = d.prefs.io; d.prefs.io = .line; d.write(typed:"="); for ch in "A1+45" { d.write(typed:String(ch)) }; d.settle(); keys(.left,.left,.left); d.perform(.insert)
+            for ch in typed { d.write(typed:String(ch)) }; d.settle(); try test("改写着敲 \(typed)，每一下只盖一个，得 \(d.writing.text)",d.writing.text == want); d.prefs.io = was
+        }
+        // 单独一个 e，也存得了
+        for tool in [SciTool.matrix,.polynomial,.sheet] {
+            restart(); form(tool); if tool == .sheet { d.write(typed:"=") }; let empty = d.canStore(d.panel.form.selected); d.write(typed:"e"); let can = d.canStore(d.panel.form.selected); d.storeCell(at:d.panel.form.selected,in:"B")
+            try test("\(tool.rawValue)里单独一个 e，存得了",can && (tool == .sheet || !empty) && near(d.c.memory.values["B"]?.d,exp(1)))
+        }
         // 没粘成的一片，不挡着撤消，也不盖掉上一次的
         restart(); form(.sheet); d.pick(4); d.write(typed:"1"); d.write(typed:"2"); d.pasteFields("3\t4"); let told = d.panel.error != nil
         d.undoWriting(); try test("没粘成，撤消撤的是最后敲的那一下，现在是 \(d.panel.form.entries["E1"] ?? "空")",told && d.panel.form.entries["E1"] == "1")

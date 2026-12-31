@@ -13,6 +13,7 @@ struct SciSheetTools: Sendable {
     var automatic = true, showValues = true
     private(set) var values: [String:CalcValue] = [:]
     private var texts: [String:String] = [:]                             // values 是照哪几格的字算出来的
+    private var whole: [String:String] = [:]                             // 上一回整张算的时候，每一格写的是什么。只补算一格的不改它
     var previewError: String?
 
     /// 除了格子里的字，还照着哪些变量、函数、单位算的
@@ -21,14 +22,14 @@ struct SciSheetTools: Sendable {
         init(_ env: SciEnvironment) { angle = env.angle; variables = env.memory.values; functions = env.memory.functions; ans = env.ans }
     }
     private var ground: Ground?
-    mutating func show(_ new: [String:CalcValue], of cells: [String:String],_ env: SciEnvironment? = nil) { values = new; texts = cells; ground = env.map(Ground.init); previewError = nil }
+    mutating func show(_ new: [String:CalcValue], of cells: [String:String],_ env: SciEnvironment? = nil) { values = new; texts = cells; whole = cells; ground = env.map(Ground.init); previewError = nil }
     /// 只这一格先算新了
     mutating func put(_ v: CalcValue, at id: String, of cells: [String:String]) { values[id] = v; texts[id] = cells[id] }
-    mutating func hide() { values = [:]; texts = [:] }
+    mutating func hide() { values = [:]; texts = [:]; whole = [:] }
     /// 这一格上次算出来的数。算过以后又改过字的不作数
     func value(_ id: String, in cells: [String:String]) -> CalcValue? { texts[id] == cells[id] ? values[id] : nil }
-    /// 算过以后一格都没改过。给了 env 的，变量、函数、单位也得没变过
-    func current(_ cells: [String:String],_ env: SciEnvironment? = nil) -> Bool { texts == cells && (env == nil || ground == nil || ground == env.map(Ground.init)) }
+    /// 整张算过以后一格都没改过。给了 env 的，变量、函数、单位也得没变过
+    func current(_ cells: [String:String],_ env: SciEnvironment? = nil) -> Bool { whole == cells && (env == nil || ground == nil || ground == env.map(Ground.init)) }
     /// 填的就是一个数：照写的留着、照写的露着，点在哪两位中间，光标就落在哪。常数只算十位，写得更长的会舍掉，露着的就得是舍过的
     static func literal(_ s: String) -> Bool {
         guard s.range(of: #"^[−-]?([0-9]+\.?[0-9]*|\.[0-9]+)$"#, options: .regularExpression) != nil else { return false }

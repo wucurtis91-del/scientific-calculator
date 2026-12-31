@@ -193,7 +193,7 @@ struct SciInput: View {
     private func cell(_ field: SciField,_ index: Int,_ columns: Int) -> some View {
         let raw = form.content(field), on = index == form.selected, single = columns == 1, room = single ? wide-104*u : (span-18*u)/CGFloat(columns)-10*u
         return SciCell(desk:desk,field:field,index:index,value:value(field,raw:raw,on:on,room:room),single:single,tight:tight,room:room,u:u).id(field.id)
-            .contextMenu { if form.canStoreCell(at:index) { storeActions(at:index) } }
+            .contextMenu { if desk.canStore(index) { storeActions(at:index) } }
     }
     /// 表格里「看数值」：这一格露算出来的数，不露写的式子
     private func value(_ f: SciField, raw: String, on: Bool, room: CGFloat) -> CalcValue? {

@@ -91,7 +91,7 @@ struct SciPen: Sendable {
         if tongue.digits { return s }
         guard tongue == .list else { return Calculator.tidy(Substring(s), times: false, variable: variable) }
         // 一列数用空格隔开的，跟一个一个敲一样，一个空格一项。1 2/3 是带分数，3 + 4 是一项
-        return SciData.split(s).map { Calculator.tidy(Substring($0), times: false, list: true).replacingOccurrences(of: #"(?<=[0-9.)%!πe\x{E000}])\s+(?=[0-9.(√πa-zA-Z]|[−-](?:[0-9.(√π]|mix\(|rep\())(?!(?i:npr|ncr)\b)"#, with: ",", options: .regularExpression) }.joined(separator: ",")
+        return SciData.split(s).map { Calculator.tidy(Substring($0), times: false, list: true).replacingOccurrences(of: #"(?<=[0-9.)%!πe\x{E000}])\s+"# + Calculator.fresh, with: ",", options: .regularExpression) }.joined(separator: ",")
     }
     /// 引用一格。空着的先写等号；会跟旁边的数连成别的，就给它加上括号
     mutating func refer(_ cell: String) {

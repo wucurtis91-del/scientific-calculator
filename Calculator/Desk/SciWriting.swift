@@ -106,6 +106,8 @@ struct SciPaste {
         if panel.form.tool == .sheet, i != panel.form.selected { try? panel.form.confirmCell(env:sheetEnvironment) }
         panel.form.focus(i); pen = writing
     }
+    /// 这一格能不能存进变量。敲了一半的也算
+    func canStore(_ i: Int) -> Bool { panel.form.canStoreCell(at:i,typing:i == panel.form.selected && !writing.calc.pending.isEmpty) }
     /// 点了一格，光标落在点的那一处。表格里正在选引用、选填充范围的，点的是终点
     func pick(_ i: Int, at spot: CalcSpot? = nil) {
         touched(); if panel.shift { panel.shift = false }

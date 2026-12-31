@@ -63,6 +63,8 @@ struct InkTouch: ViewModifier {
     /// 按住没滑就松手，在光标那儿弹出来的几样
     var menu: () -> [CalcPop.Row] = { [] }
     let place: (CalcSpot?) -> Void
+    /// 按住松手，要不要先把光标放下去。露着算出来的数、没有光标可放的，有单子就只弹单子：先放下去它会变回公式，存的就不是看见的那个数了
+    static func lands(_ stop: CalcInk.Stop?, _ rows: [CalcPop.Row]) -> Bool { stop != nil || rows.isEmpty }
     #if os(iOS)
     @State private var hold = InkHold()
     #endif
@@ -172,7 +174,8 @@ struct InkTouch: ViewModifier {
         guard let t = touch else { return }
         let stop = t.aim.held ?? aimed(), rows = offer ? t.menu() : []
         let spot = stop.flatMap { s in t.ink?.caret(s, corner: corner(t)) } ?? CGRect(origin: finger, size: .zero)
-        t.place(stop?.spot); drop()
+        if InkTouch.lands(stop, rows) { t.place(stop?.spot) }
+        drop()
         CalcPop.now.grow(from: spot.offsetBy(dx: global.x - finger.x, dy: global.y - finger.y), rows)
     }
     func drop() {

@@ -121,6 +121,16 @@ extension KeyProof {
         // 表格里正在选引用：点的是要引用的那一格，不是挪光标
         form(.sheet); try press("5"); d.pick(1); d.write(typed:"="); d.panel.form.sheetTools.selection = .reference; d.pick(0,at:CalcSpot(path:[],at:1))
         try test("点格子引用",d.panel.form.selected == 1 && d.panel.form.content(d.panel.form.fields[1]).contains("A1"))
+        // 手动重算：B1 露着上次算的 2，A1 已经改成 5。按住 B1 松手存进去的得是 2，这一格选没选中都一样
+        for chosen in [false,true] {
+            form(.sheet); try press("1"); d.pick(1); d.write(typed:"=A1+1"); d.enter()
+            try d.panel.form.refreshSheet(env:.init(angle:d.c.angle,memory:d.c.memory,ans:d.c.ans)); d.panel.form.sheetTools.automatic = false
+            d.pick(0); try press("5"); d.enter(); d.pick(chosen ? 1 : 2); d.c.memory.values["B"] = nil
+            try test("露着的还是上次算的",d.panel.form.shownValue(d.panel.form.fields[1].id)?.d == 2)
+            if InkTouch.lands(nil,[.init("存入 B") {}]) { d.pick(1) }
+            d.storeCell(at:1,in:"B"); try test("存的是看得见的那个（选中了：\(chosen)）",d.c.memory.values["B"]?.d == 2)
+        }
+        try test("没有单子可弹，按住松手还是选中它",InkTouch.lands(nil,[]))
         // 很长的答案缩到底也放不下：左右滚，算式还整个露着
         restart()
     }

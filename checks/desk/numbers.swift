@@ -100,6 +100,10 @@ extension KeyProof {
         try test("改成 7 存 B1，再改回 2 存 B1，得 \(up ?? .nan) 和 \(d.c.memory.values["z"]?.plain ?? "空")",up == 8 && d.c.memory.values["z"]?.d == 3)
         // 主屏里 x 当乘号
         for (text,want) in [("2x0.(3)",0.6666666666666666),("3x1 2/3",5),("2 x 0.1(6)×10^1",2*0.1*60)] as [(String,Double)] { restart(); d.paste(text); d.press(.equals); try test("主屏粘贴 \(text)，得 \(d.c.now?.value.d ?? .nan)",near(d.c.now?.value.d,want)) }
+        for (text,want) in [("ｌｏｇ(2,128)+log(2,8)",10),("Σ(1,1,100)+log(2,8)",103),("∑(x,1,100)",5050),("Π(1,1,100)+1,234",1235),("∫(1,100,350)",250),("root(3,125)×1,000",5000),("lcm(150,100)+1，000",1300),("Pol(300,400)",500)] as [(String,Double)] {
+            restart(); d.change(.degree); d.paste(text); d.press(.equals); for _ in 0..<100 where d.busy { try await Task.sleep(for:.milliseconds(20)) }
+            try test("主屏粘贴 \(text)，得 \(d.c.now?.value.d ?? .nan)，应 \(want)",near(d.c.now?.value.d,want))
+        }
         // 变量连着函数，粘贴时三位数不当成千分位
         for tool: SciTool? in [nil,.matrix,.polynomial] {
             for (text,want) in [("Blog(2,128)",14),("Bgcd(100,250)",100),("1,234+1",1235),("1,234+Blog(2,8)",1240),("Blog(2,(1,024))",20),("log(2,1024)+sin(1,234−1,204)",10.5),("1,234,567",1234567),("1,234−gcd(1000,250)×1,000",-248766)] as [(String,Double)] {

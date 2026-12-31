@@ -766,7 +766,7 @@ extension Calculator {
                 cut = cut.replacingOccurrences(of:head + #"\s*"# + number + #"[°º″"”]"#,with:"dms($1,$2,$3)",options:.regularExpression)
                 cut = cut.replacingOccurrences(of:head,with:"dms($1,$2,0)",options:.regularExpression)
             }
-            for (a,b) in [("÷R","⨸"),("->","→"),("<=","≤"),(">=","≥"),("!=","≠"),("Ran#","⚄"),("RanInt#","ranint"),("d/dx(","diff("),("∫(","integral("),("Σ(","sum("),("Π(","prod(")] {
+            for (a,b) in [("÷R","⨸"),("->","→"),("<=","≤"),(">=","≥"),("!=","≠"),("Ran#","⚄"),("RanInt#","ranint"),("d/dx(","diff("),("∫(","integral("),("Σ(","sum("),("Π(","prod("),("∑(","sum("),("∏(","prod(")] {
                 cut = cut.replacingOccurrences(of:a,with:b)
             }
             for token in names.map(\.name).filter({ $0.count > 1 }) {
@@ -816,13 +816,17 @@ extension Calculator {
             let n = named ? nil : tiny.firstIndex(of: c), sign = named ? nil : c == "⁻" ? "-" : c == "⁺" ? "+" : nil; if n != nil || sign != nil { if !run { out += "^"; run = true }; out += n.map(String.init) ?? sign! } else { if run { out.append(Self.out); run = false }; out.append(c) } }
         return out + (run ? String(Self.out) : "")
     }
+    /// 括号里要用逗号隔开几个数的函数，全角的、写成符号的也算
+    private static let comma = "(?i)(" + (["log","root","rndfix","ranint#?","diff","d/dx","[Σ∑Π∏∫]"] + CalcCall.allCases.filter { ($0.numericArguments ?? 0) > 1 || $0.analysisFields != nil }.map { NSRegularExpression.escapedPattern(for: $0.rawValue.lowercased()) }).joined(separator: "|") + ")\\s*$"
     /// 去掉 1,234 里三位一分的逗号。log(2,128) 这些函数自己那一对括号里的逗号隔开两个数，留着；前面连着变量的 Blog(2,128) 也是
     private static func ungrouped(_ s: String) -> String {
         guard s.contains(where: { ",，".contains($0) }) else { return s }
         let c = Array(s); var out = "", inside: [Bool] = []
         func digit(_ i: Int) -> Bool { c.indices.contains(i) && c[i].isASCII && c[i].isNumber }
         for i in c.indices {
-            if "(（".contains(c[i]) { inside.append(out.range(of: #"(?i)(log|gcd|lcm|mix|rep|rndfix|ranint#?|dms|pol|rec|root|sum|prod|integral|diff|d/dx)\s*$"#, options: .regularExpression) != nil) }
+            if "(（".contains(c[i]) {
+                let name = out.suffix(16); inside.append((name.applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? String(name)).range(of: comma, options: .regularExpression) != nil)
+            }
             else if ")）".contains(c[i]) { _ = inside.popLast() }
             else if ",，".contains(c[i]), inside.last != true, digit(i - 1), digit(i + 1), digit(i + 2), digit(i + 3), !digit(i + 4) { continue }
             out.append(c[i])

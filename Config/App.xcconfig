@@ -16,6 +16,8 @@ INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPo
 INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
 INFOPLIST_KEY_LSApplicationCategoryType = public.app-category.utilities
 ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
-PRODUCT_NAME = Calculator
+// 包里的名字（CFBundleName）跟着它。App Store 不收跟别的应用重名的，所以不能只叫 Calculator
+PRODUCT_NAME = SciCalculator
+PRODUCT_MODULE_NAME = Calculator
 SWIFT_EMIT_LOC_STRINGS = NO
 #include? "Local.xcconfig"

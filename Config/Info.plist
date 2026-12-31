@@ -6,8 +6,6 @@
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
 	<string>Sci Calculator</string>
-	<key>CFBundleName</key>
-	<string>SciCalculator</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>

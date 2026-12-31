@@ -792,8 +792,8 @@ extension Calculator {
         say = long ? "粘进来的太长，这一行放不下。" : list.isEmpty ? "粘进来的里头没有能算的。" : "没粘进来，计算器不认得" + list.prefix(4).map { "「\($0)」" }.joined() + "。"
     }
     /// 别处抄来的写法换成这里认的：1,234 的逗号、句尾的标点去掉；1.6e-19 是乘十的几次方；3 x 4 的 x 是乘号；10⁻⁴ 的小字是次方
-    /// times：3 x 4 的 x 当乘号。函数里的 x 是变量，不能换
-    static func tidy(_ s: Substring, times: Bool = true, list: Bool = false) -> String {
+    /// times：3 x 4 的 x 当乘号。填写页里单独的 x 是变量，不能换。variable：这一格写的是函数
+    static func tidy(_ s: Substring, times: Bool = true, list: Bool = false, variable: Bool = false) -> String {
         var t = s.trimmingCharacters(in: .whitespaces); while let c = t.last, "。．.，,；;、".contains(c) { t.removeLast() }
         func swap(_ r: String, _ to: String) { t = t.replacingOccurrences(of: r, with: to, options: .regularExpression) }
         if t.range(of:#"(?i)\b(log|gcd|lcm|mix|rep|rndfix|ranint#?|dms|pol|rec|root|sum|prod|integral|diff|d/dx)\s*[(（]"#,options:.regularExpression) == nil {
@@ -801,8 +801,13 @@ extension Calculator {
         }
         swap("(?<=[0-9])\u{202F}(?=[0-9]{3})", "")                         // 三位一分隔的那个窄空格
         t = mixed(t, list: list)
-        swap(#"^([−-]?[0-9]+\.[0-9]*)\(([0-9]+)\)(?=\s*(?:[×*]\s*10\s*(?:\^\s*\(?\s*[+\-−]?[0-9]+\s*\)?|[⁺⁻]?[⁰¹²³⁴-⁹]+)\s*)?$)"#, "rep($1,$2)")      // 整段是 0.1(6) 这种循环小数，后面还可以乘十的几次方。0.5(2)×101 是普通的乘法
-        swap("([0-9]\\.?)[eE]([+\\-−]?[0-9])", "$1E$2"); if times { swap("([0-9.)π²³])\\s*[xX]\\s*(?=[0-9.(√πsctlaeSCTLAE])", "$1*") }
+        swap(#"^([−-]?[0-9]+\.[0-9]*)\(([0-9]+)\)(?=\s*(?:[×*xX]\s*10\s*(?:\^\s*\(?\s*[+\-−]?[0-9]+\s*\)?|[⁺⁻]?[⁰¹²³⁴-⁹]+)\s*)?$)"#, "rep($1,$2)")      // 整段是 0.1(6) 这种循环小数，后面还可以乘十的几次方。0.5(2)×101 是普通的乘法
+        swap("([0-9]\\.?)[eE]([+\\-−]?[0-9])", "$1E$2")
+        // 6.02x10^23 的 x 不管在哪儿都是乘号。认出一个，同一段里两个数中间的 x 也是；函数里的不动，那是自变量
+        let left = #"(?<=[0-9.)π\]⁰¹²³⁴-⁹])\s*[xX]\s*"#, was = t
+        swap(left+#"(?=\(?\s*10\s*(?:\^\s*\(?\s*[-−–+]?[0-9]|[⁻⁺⁰¹²³⁴-⁹]))"#, "*")
+        if times { swap("([0-9.)π²³])\\s*[xX]\\s*(?=[0-9.(√πsctlaeSCTLAE])", "$1*") }
+        else if !variable, t != was { swap(left+"(?=[0-9.(π])", "*") }
         let tiny = Array("⁰¹²³⁴⁵⁶⁷⁸⁹"); var out = "", run = false
         var named = false                                                // [Σx²] 里的小字是名字的一部分
         for c in t { if c == "[" { named = true }; if c == "]" { named = false }
@@ -932,6 +937,8 @@ extension Calculator {
             let over = overwrite; overwrite = false                      // A 落下时已经盖掉一个字，换成 Ans 不再多盖一个
             word = ""; line.back(); hit(.ans); overwrite = over; return
         }
+        if cw, !tongue.digits, c == "#", word == "ran" { word = ""; feed("⚄"); return }      // 一个字一个字敲 Ran#、RanInt#
+        if cw, !tongue.digits, c == "#", word == "ranint" { return }
         if c.isASCII, c.isLetter { letter(Character(c.lowercased())); return }
         finish(); let before = line.spot.at > 0 && now == nil ? line.here[line.spot.at - 1] : nil, bare = now == nil && (before == nil || before!.op || before!.is(.open))      // bare：光标前面没有数
         switch c {
@@ -1206,14 +1213,11 @@ enum Calc {
         func starts(_ a: CalcAtom) -> Bool { switch a { case .sign(let s): switch s { case .digit, .dot, .open, .pi, .e, .ans, .variable, .cw(.random): true; default: false }; case .up: false; default: true } }
         mutating func power() throws -> CalcValue {
             var v = try one()
-            // 科学记数法的 aEn 整体作为底数。普通 ×10ⁿ 仍是两个因子。
-            if i < row.count, case .call(.exponent,_) = row[i], !(i+1 < row.count && row[i+1].is(.cw(.dms))) {
-                let a = v, scale = try one()
-                v = try at(i) { try a.times(scale) }
-            }
             while i < row.count {
                 let u = v
-                if case .up(let r) = row[i] { let e = try inside(r, 0, "右上角还空着。"); i += 1; v = try at(i) { try u.to(e) } }
+                // 科学记数法的 aEn 整体作为底数，a 自己带着平方也一样：2²E3 再平方是 4000 的平方。普通 ×10ⁿ 仍是两个因子。
+                if case .call(.exponent,_) = row[i], !(i+1 < row.count && row[i+1].is(.cw(.dms))) { let scale = try one(); v = try at(i) { try u.times(scale) } }
+                else if case .up(let r) = row[i] { let e = try inside(r, 0, "右上角还空着。"); i += 1; v = try at(i) { try u.to(e) } }
                 else if has(.cw(.dms)) {
                     i += 1
                     for divisor in [60,3600] {

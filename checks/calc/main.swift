@@ -13,7 +13,7 @@ func text(_ r: CalcRow, _ s: CalcSpot?) -> String {
         if let s, s.path.isEmpty, s.at == i { out += "|" }; guard i < r.count else { break }
         func slot(_ n: Int) -> String { text(r[i].slots[n], s.flatMap { s in s.path.first.flatMap { $0.i == i && $0.slot == n ? CalcSpot(path: Array(s.path.dropFirst()), at: s.at) : nil } }) }
         switch r[i] {
-        case .sign(let g): switch g { case .digit(let n): out += "\(n)"; case .dot: out += "."; case .minus: out += "~"; case .add: out += "+"; case .sub: out += "-"; case .mul: out += "*"; case .div: out += "÷"; case .open: out += "("; case .close: out += ")"; case .pi: out += "π"; case .e: out += "e"; case .ans: out += "Ans"; case .variable(let name): out += name; case .nPr: out += "P"; case .nCr: out += "C"; case .factorial: out += "!"; case .percent: out += "%"; case .comma: out += ","; case .cw(let mark): out += mark.text }
+        case .sign(let g): switch g { case .digit(let n): out += "\(n)"; case .dot: out += "."; case .minus: out += "~"; case .add: out += "+"; case .sub: out += "-"; case .mul: out += "*"; case .div: out += "÷"; case .open: out += "("; case .close: out += ")"; case .pi: out += "π"; case .e: out += "e"; case .ans: out += "Ans"; case .variable(let name): out += name; case .nPr: out += "P"; case .nCr: out += "C"; case .factorial: out += "!"; case .percent: out += "%"; case .comma: out += ","; case .cw(let mark): out += mark.text; case .word(let w): out += w }
         case .frac: out += "{\(slot(0))/\(slot(1))}"
         case .up: out += "^{\(slot(0))}"
         case .root: out += "√{\(slot(0))}"

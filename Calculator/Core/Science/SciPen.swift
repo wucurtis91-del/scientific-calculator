@@ -77,17 +77,19 @@ struct SciPen: Sendable {
             if let why = c.say { c = old; c.explain(CalcWoe(say: why)) }
         }
     }
+    /// 这个工具里的 x 是自变量
+    private var ofX: Bool { tool.map([.define, .table, .integral, .derivative, .sigma, .product, .solver].contains) ?? false }
     /// 粘进来的一段。带分数、循环小数这些别处抄来的写法先换成这里认的
-    mutating func paste(_ s: String, over: Bool = false) { insert(CalcRow.reading(Self.tidied(s, tongue), tongue, angle: calc.angle, saved: false), over: over) }
+    mutating func paste(_ s: String, over: Bool = false) { insert(CalcRow.reading(Self.tidied(s, tongue, variable: ofX), tongue, angle: calc.angle, saved: false), over: over) }
     /// 一整片粘进来，每一格各自这样换过再存
     static func cleaned(_ s: String, _ tongue: CalcTongue, angle: CalcAngle) -> String {
         guard s.contains(where: { !($0.isASCII && $0.isNumber || ".-−,; ".contains($0)) || $0 == " " }) else { return s }
         var p = SciPen(tongue: tongue, text: "", angle: angle)
         p.paste(s); return p.say == nil ? p.text : s
     }
-    static func tidied(_ s: String, _ tongue: CalcTongue) -> String {
+    static func tidied(_ s: String, _ tongue: CalcTongue, variable: Bool = false) -> String {
         if tongue.digits { return s }
-        guard tongue == .list else { return Calculator.tidy(Substring(s), times: false) }
+        guard tongue == .list else { return Calculator.tidy(Substring(s), times: false, variable: variable) }
         // 一列数用空格隔开的，跟一个一个敲一样，一个空格一项。1 2/3 是带分数，3 + 4 是一项
         return SciData.split(s).map { Calculator.tidy(Substring($0), times: false, list: true).replacingOccurrences(of: #"(?<=[0-9.)%!πe])\s+(?=[0-9.(√πa-zA-Z]|[−-][0-9.(√π])(?!(?i:npr|ncr)\b)"#, with: ",", options: .regularExpression) }.joined(separator: ",")
     }

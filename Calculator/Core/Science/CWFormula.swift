@@ -68,9 +68,9 @@ extension CalcRow {
             case .sign(.close):
                 base = groups.popLast() ?? i; canScale = true
                 if base > 0, let name = self[base-1].word, CalcTongue.callers.contains(name) { base -= 1 }
-            case .up,.sign(.factorial),.sign(.percent): canScale = false
-            case .sign(.cw(let mark)) where mark.postfix: canScale = false
-            case .call(.exponent,_) where canScale: canScale = false
+            case .up,.sign(.factorial),.sign(.percent): break
+            case .sign(.cw(let mark)) where mark.postfix: break
+            case .call(.exponent,_) where canScale: break                 // 跟在平方、另一个 E 后面也一样
             default:
                 if !continues(i) { base = i }
                 canScale = !atom.op
@@ -95,7 +95,7 @@ extension CalcRow {
                 case .pi: text += "π"
                 case .e: text += "(e)"
                 case .ans: text += "Ans"
-                case .variable(let name): text += name == "E" || merges(name,i+1) ? "("+name+")" : name
+                case .variable(let name): text += name == "E" && !(i > 0 && self[i-1].is(.cw(.store))) || merges(name,i+1) ? "("+name+")" : name
                 case .factorial: text += "!"
                 case .percent: text += "%"
                 case .nPr: text += " npr "

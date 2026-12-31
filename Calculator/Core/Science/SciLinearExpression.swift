@@ -57,7 +57,7 @@ enum SciLinearTerm {
         var p = try SciTokens(text.replacingOccurrences(of:"⁻¹",with:"^(-1)")
             .replacingOccurrences(of:"•",with:"·").replacingOccurrences(of:"⋅",with:"·"))
         var depth = 0
-        // x·Det(MatA) 连着写是 xDet(MatA)，前面的 x 是变量
+        // x·Det(MatA) 连着写是 xDet(MatA)，前面的 x 是变量。AB(1+2) 是 A 乘 B 乘括号
         let calls = Set(CalcTongue.callers.map { $0.lowercased() } + ["abs"])
         let registers = ["MatAns","VctAns","MatA","MatB","MatC","MatD","VctA","VctB","VctC","VctD"]
         // 省略乘号的乘法先于排列组合，再是点积，点积先于普通乘除。
@@ -84,7 +84,7 @@ enum SciLinearTerm {
                 if SciEnvironment.literalCalls.contains(token) {
                     a = try .scalar(env.value(token+p.enclosed()))
                 } else if token != "e", !(token.count == 1 && CalcMemory.names.contains(String(c))),
-                          !(CalcMemory.names.contains(String(c)) && !calls.contains(token) && calls.contains(String(token.dropFirst()))), p.pop("(") {
+                          !(CalcMemory.names.contains(String(c)) && !calls.contains(token) && (calls.contains(String(token.dropFirst())) || p.chars[start..<p.index].allSatisfy { CalcMemory.names.contains(String($0)) })), p.pop("(") {
                     let first = try expression(), second = try p.pop(",") ? expression() : nil
                     try p.close()
                     a = try first.call(token,second,env)

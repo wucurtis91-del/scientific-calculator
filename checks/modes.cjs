@@ -2,4 +2,4 @@
      node checks/modes.cjs */
 'use strict';
 const path = require('path'), { swift, run } = require('./build.js');
-run([...swift('Core'), path.join(__dirname, 'modes/main.swift')]);
+run([...swift('Core'), path.join(__dirname, 'modes/pen.swift'), path.join(__dirname, 'modes/main.swift')]);

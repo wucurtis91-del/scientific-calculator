@@ -151,7 +151,7 @@ import Foundation
         case (.result,.delete): back()
         case (.result,.pageUp): stepReplay(-1)
         case (.result,.pageDown): stepReplay(1)
-        case (.menu,.text(let s)) where !panel.filling && writes(s) && !(picks && CWLayout.shortcuts.contains(CWLayout.normalized(s))): go(.keys); type(s)
+        case (.menu,.text(let s)) where !panel.filling && writes(s) && !(picks && CWLayout.shortcuts.contains(menuText(s))): go(.keys); type(s)
         default: return hear(k)
         }
         return true

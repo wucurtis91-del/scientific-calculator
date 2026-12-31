@@ -172,7 +172,7 @@ import SwiftUI
     /// 小数点设成逗号时，复制出去的 0,125 粘回来还是 0.125。只认整段就是一个数的
     func plain(_ text: String) -> String {
         guard prefs.comma else { return text }
-        let number = #"[−-]?[0-9][0-9\s]*,(?:[0-9]+(?:\([0-9]+\))?|\([0-9]+\))(?:\s*[×*]\s*10(?:[⁻⁰¹²³⁴-⁹]+|\^\(?[−-]?[0-9]+\)?))?"#
+        let number = #"[−-]?[0-9][0-9\s]*,(?:[0-9]+(?:\([0-9]+\))?|\([0-9]+\))(?:\s*[×*xX]\s*10(?:[⁻⁰¹²³⁴-⁹]+|\^\(?[-−–+]?[0-9]+\)?))?"#
         let time = #"[−-]?[0-9]+\s*°\s*[0-9]+\s*[′']\s*[0-9]+,[0-9]+\s*[″"]"#
         guard text.range(of:"^\\s*(?:"+number+"|"+time+")\\s*$",options:.regularExpression) != nil else { return text }
         return text.filter { !$0.isWhitespace }.replacingOccurrences(of:",",with:".")

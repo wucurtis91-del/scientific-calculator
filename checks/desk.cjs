@@ -2,5 +2,5 @@
      node checks/desk.cjs */
 'use strict';
 const path = require('path'), { app, swift, run } = require('./build.js');
-run([...swift('Core'), ...swift('Desk'), ...swift('Look'), path.join(app, 'Pad/PadRoute.swift'), path.join(__dirname, 'desk/main.swift')],
+run([...swift('Core'), ...swift('Desk'), ...swift('Look'), path.join(app, 'Pad/PadRoute.swift'), path.join(__dirname, 'desk/forms.swift'), path.join(__dirname, 'desk/main.swift')],
   { flags: ['-D', 'DEBUG', '-parse-as-library'], argv: ['-CleanDesk', '1', '-AppleLanguages', '(zh-Hans)'], env: { CALC_FONTS: path.join(app, 'Resources/Fonts') } });

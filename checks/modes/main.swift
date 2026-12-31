@@ -373,5 +373,7 @@ test("存变量后保留精确值",{
    return c.now?.value.exactly == "13"
 }())
 
+checkPen { bad in checked += 1; if let bad { print("不过  "+bad); failed += 1 } }
+
 print("\(checked-failed) 条过，\(failed) 条不过")
 if failed != 0 { exit(1) }

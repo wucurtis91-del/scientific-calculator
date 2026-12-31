@@ -99,6 +99,9 @@ extension KeyProof {
             if linear { d.pick(1); try test("换一格还是改写",d.inserting); d.perform(.back); try test("返回先关掉改写",!d.inserting && d.panel.isForm) }
             restart(); d.prefs.io = was
         }
+        // iPhone 上也一样：只有一格，OK 就是算；有下一格的照旧走过去
+        restart(); form(.complex); say("12"); d.perform(.ok); try await finish(); try test("只有一格，OK 就是算",d.panel.page == .result && d.panel.report.rows.first?.last?.text == "12")
+        restart(); form(.polynomial); say("1"); d.perform(.ok); try test("有下一格，OK 走过去",d.panel.isForm && d.panel.form.selected == 1)
         // 按了 SHIFT 再去点别处，下一颗键照平常
         restart(); form(.polynomial); d.perform(.shift); d.pick(1); try test("点了另一格，SHIFT 收起来",!d.panel.shift)
         restart(); say("12"); d.perform(.shift); d.place(CalcSpot(path:[],at:1)); try test("主屏点一下，SHIFT 收起来",!d.panel.shift)

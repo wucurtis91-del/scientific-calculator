@@ -86,10 +86,7 @@ import Foundation
         if panel.shift { panel.shift = false }
         switch turn {
         case .menu: menuKey(action)
-        case .form:
-            // 只有一格，没有下一格可去，OK 就是算
-            let single = panel.form.fields.count == 1 && panel.form.grid == nil && writing.spot.path.isEmpty
-            perform(action == .ok && single ? .key(.equals) : action)
+        case .form: perform(action)
         case .paused:
             if action == .key(.equals) { if !busy, let pause = panel.solverPause { run(continuing:pause) } }
             else { back() }

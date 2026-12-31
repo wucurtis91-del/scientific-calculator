@@ -184,7 +184,10 @@ struct SciPaste {
         case .insert:
             let over = prefs.io.linear                                   // 跟主屏一样：一行写的切成一直改写，立体写的只包后面那一个
             touched(); pencil { p,_ in if over { p.overwrite.toggle() } else { p.inserting.toggle() } }
-        case .ok: if writing.spot.path.isEmpty { advance() } else { write(.right) }
+        case .ok:
+            if !writing.spot.path.isEmpty { write(.right) }
+            else if panel.form.fields.count == 1, panel.form.grid == nil { enter() }      // 只有一格，没有下一格可去，OK 就是算
+            else { advance() }
         case .pageBy(let by): touched(); for _ in 0..<3 { if let i = panel.form.neighbour(0,by) { land(i) } }
         case .approximate: settle(); run()
         case .page(.format): refuse("算出结果后再选格式。")

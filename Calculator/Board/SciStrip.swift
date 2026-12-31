@@ -48,7 +48,7 @@ struct SciStrip: View {
                         button("取消","取消",width:48,on:true) { desk.stop() }
                     } else {
                         let restore = desk.panel.form.canRestore
-                        button(restore ? "还原" : "示例",restore ? "还原输入" : "填入示例",width:40) { desk.toggleExample() }
+                        button(restore ? "还原" : "示例",restore ? "还原输入" : "填入示例",width:desk.prefs.english ? 64 : 40) { desk.toggleExample() }
                     }
                 }
                 if numbers && desk.allowsMenuKeys {

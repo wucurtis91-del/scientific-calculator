@@ -56,8 +56,8 @@ struct SciInput: View {
                     VStack(alignment:.leading,spacing:(tight ? 3 : 5)*u) {
                         if bar, !pinned { SciModeActions(desk:desk,u:u).frame(maxWidth:wide-18*u) }
                         if (form.tool == .matrix || form.tool == .vector) && form.layout.choices.count > 1 {
-                            // 三颗排得下就排一行，格子多露一排；有「插入变量」时才分两行
-                            let one = !form.fields.contains { $0.id == "linearExpression" }
+                            // 三颗排得下就排一行，格子多露一排；有「插入变量」时、手机横着格子那一片窄的时候才分两行
+                            let one = wide >= 300*u && !form.fields.contains { $0.id == "linearExpression" }
                             let row = one ? AnyLayout(HStackLayout(spacing:4*u)) : AnyLayout(VStackLayout(spacing:4*u))
                             row { matrixChoices; SciModeActions(desk:desk,u:u).frame(width:one ? wide*0.27 : nil) }
                         }
@@ -145,7 +145,7 @@ struct SciInput: View {
     private var beside: Bool { form.tool == .table && form.layout.choices.count % 2 == 1 && form.choice("additional") != 1 && form.choice("verify") != 1 }
     private var selectors: some View {
         let all = form.layout.choices
-        let n = all.count == 1 || wide < 236*u ? 1 : 2                      // 手机横着，格子在键盘左边，窄：一行一个，字才写得全
+        let n = all.count == 1 || wide < (desk.prefs.english ? 300 : 236)*u ? 1 : 2      // 手机横着，格子在键盘左边，窄：一行一个，字才写得全。英文的词长，宽一点也一行一个
         return LazyVGrid(columns:Array(repeating:GridItem(.flexible(minimum:0),spacing:6*u),count:n),spacing:0) {
             ForEach(all.indices,id:\.self) { i in
                 let choice = all[i]

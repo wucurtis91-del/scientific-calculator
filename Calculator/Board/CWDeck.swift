@@ -19,13 +19,13 @@ struct CWDeck: View {
                         if !flat, i == 0, j == 2 || j == 3 {
                             Color.clear.frame(width:width,height:high)
                         }
-                        cap(row[j],at:i,height:high).frame(width:width,height:high)
+                        cap(row[j],at:i,height:high,slim:width < 46*u).frame(width:width,height:high)
                     }
                 }
             }
         }.frame(width:wide,height:height)
     }
-    private func cap(_ key: CWKey,at row: Int,height h: CGFloat) -> some View {
+    private func cap(_ key: CWKey,at row: Int,height h: CGFloat,slim: Bool) -> some View {
         let label = key.label(shifted)
         let nav = key.action.isNavigation
         let accent = key.action == .shift && shifted || key.alt?.action == .insert && desk.inserting
@@ -45,7 +45,7 @@ struct CWDeck: View {
                         .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topTrailing)
                         .padding(.top,3*u).padding(.trailing,7*u)
                 }
-                face(label,nav:nav,shift:shifted && key.alt != nil)
+                face(label,nav:nav,shift:shifted && key.alt != nil,slim:slim)
                     .padding(.top,rich && !caption.isEmpty ? 7*u : 0)
                     .id(label.text).transition(.opacity)
                     .animation(still ? nil : Moves.fade(0.10),value:shifted)
@@ -59,7 +59,9 @@ struct CWDeck: View {
         .accessibilityLabel(desk.tr(label.name)).help(desk.tr(label.name))
         .accessibilityHint(desk.tr(caption).isEmpty ? "" : "SHIFT " + desk.tr(caption))
     }
-    @ViewBuilder private func face(_ label: CWKey.Label,nav: Bool,shift: Bool) -> some View {
+    /// 手机横着写格子时键很窄，英文整个词放不下，换成短的。念出来的还是整个词
+    private static let short = ["Variables":"Vars","Function":"Func","Convert":"Conv"]
+    @ViewBuilder private func face(_ label: CWKey.Label,nav: Bool,shift: Bool,slim: Bool) -> some View {
         if let icon = label.action.icon {
             Image(systemName:icon).font(Ink.font(14*u,nil,.semibold))
                 .foregroundStyle(Ink.pen)
@@ -70,13 +72,13 @@ struct CWDeck: View {
                 RoundedRectangle(cornerRadius:1).stroke(lineWidth:1.1*u).frame(width:7*u,height:5*u)
             }
         } else {
-            let title = desk.tr(label.text), number = label.action.isLarge
+            let full = desk.tr(label.text), title = slim ? Self.short[full] ?? full : full, number = label.action.isLarge
             let size: CGFloat = nav ? 12.5 : number ? 19.5 : title.count > 3 ? 13.5 : 15.5
             Text(title).font(Ink.font(size*u,nil,number ? .medium : .semibold))
-                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
+                .monospacedDigit().lineLimit(1).minimumScaleFactor(slim ? 0.6 : 0.65)
                 .foregroundStyle(label.action == .key(.equals) ? Color.white :
                     label.action == .key(.clear) ? Ink.red : shift || nav || !number ? Ink.pen : Ink.black)
-                .padding(.horizontal,4*u)
+                .padding(.horizontal,(slim ? 3.5 : 4)*u)
         }
     }
 }

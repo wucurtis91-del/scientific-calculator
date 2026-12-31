@@ -36,9 +36,9 @@ extension CalcRow {
             switch atom {
             case .sign(.open): groups.append(i); canScale = false
             case .sign(.close): base = groups.popLast() ?? i; canScale = true
-            case .up,.sign(.factorial),.sign(.percent): canScale = false
-            case .sign(.cw(let mark)) where mark.postfix: canScale = false
-            case .call(.exponent,_) where canScale: canScale = false
+            case .up,.sign(.factorial),.sign(.percent): break
+            case .sign(.cw(let mark)) where mark.postfix: break
+            case .call(.exponent,_) where canScale: break                 // 跟在平方、另一个 E 后面也一样
             default:
                 if !afterDigit || !isDigit(atom) { base = i }
                 canScale = !atom.op

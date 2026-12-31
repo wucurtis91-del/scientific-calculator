@@ -39,10 +39,10 @@ struct SciDataGrid: Sendable {
     var groups: [SciGroup] { [.init(title:"",columns:columns.count,fields:fields)] }
     var count: Int { fields.count/columns.count }
 
-    init(columns: [SciField], raws: [String], limit: Int) throws {
+    init(columns: [SciField], raws: [String], limit: Int, hidden: [String:[String]] = [:]) throws {
         let source = raws.map(SciData.split)
-        self.columns = columns; self.limit = limit
-        let count = max(1,source.map(\.count).max() ?? 0)
+        self.columns = columns; self.limit = limit; self.hidden = hidden
+        let count = max(1,source.map(\.count).max() ?? 0,min(limit,hidden.values.map(\.count).max() ?? 0))    // 藏着的比 x 多，也给它留着行
         guard count <= limit else { throw CalcWoe(say:"当前列表最多可填 \(limit) 行。") }
         for i in 0..<count {
             append(source.indices.map { j in
@@ -97,7 +97,7 @@ struct SciDataGrid: Sendable {
             return descending ? order > 0 : order < 0
         }
         for (i,t) in tuples.enumerated() { update(t.cells,at:i) }
-        for (id,list) in hidden { hidden[id] = tuples.map { list.indices.contains($0.n) ? list[$0.n] : "" } }
+        for (id,list) in hidden { hidden[id] = tuples.map { list.indices.contains($0.n) ? list[$0.n] : "" }+list.dropFirst(tuples.count) }
     }
     /// 这一行还没填。频数自己带着 1，不算填过
     func blank(_ i: Int) -> Bool { zip(columns,row(i)).allSatisfy { f,v in v.isEmpty || f.id == "freq" && v == "1" } }
@@ -111,7 +111,7 @@ struct SciDataGrid: Sendable {
             entries[column.id] = data.joined(separator:",")
         }
         for (id,list) in hidden {
-            var list = Array(list.prefix(n))
+            var list = list                                              // 比 x 多填的也留着，那是他填的字
             while list.last == "" { list.removeLast() }
             entries[id] = list.joined(separator:",")
         }
@@ -187,12 +187,13 @@ extension SciForm {
             columns.removeLast()
             limit = statsRowLimit(for:entries)
         }
-        grid = try SciDataGrid(columns:columns,raws:columns.map(content),limit:limit)
+        var hidden = [String:[String]]()
         if tool == .table {
             for id in ["verifyF","verifyG"] where !columns.contains(where:{ $0.id == id }) {
-                if let raw = entries[id], !raw.isEmpty { grid?.hidden[id] = SciData.split(raw) }
+                if let raw = entries[id], !raw.isEmpty { hidden[id] = SciData.split(raw) }
             }
         }
+        grid = try SciDataGrid(columns:columns,raws:columns.map(content),limit:limit,hidden:hidden)
         focus(0)
     }
     mutating func closeGrid() {
@@ -238,7 +239,7 @@ extension SciForm {
     }
     mutating func clearRows() {
         guard let data = grid else { return }
-        for column in data.columns { entries[column.id] = nil }
+        for id in data.columns.map(\.id)+data.hidden.keys { entries[id] = nil }
         grid = nil
         changed(); try? openGrid()
     }

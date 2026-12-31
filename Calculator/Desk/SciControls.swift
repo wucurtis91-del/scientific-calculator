@@ -206,17 +206,20 @@ import SwiftUI
     func copyReport() { CalcClip.copy(reportText) }
     /// 小数点设成逗号时，复制出去的 0,125 粘回来还是 0.125。只认整段就是一个数的
     func plain(_ text: String) -> String {
-        guard prefs.comma, text.range(of:#"^\s*[−-]?([0-9][0-9\s]*°\s*[0-9]+\s*′\s*)?[0-9][0-9\s]*,([0-9]+(\([0-9]+\))?|\([0-9]+\))″?(\s*×\s*10[⁻⁰¹²³⁴-⁹]+)?\s*$"#,options:.regularExpression) != nil else { return text }
+        guard prefs.comma, text.range(of:#"^\s*[−-]?([0-9][0-9\s]*°\s*[0-9]+\s*′\s*)?[0-9][0-9\s]*,([0-9]+(\([0-9]+\))?|\([0-9]+\))″?(\s*[×xX]\s*10([⁻⁰¹²³⁴-⁹]+|\^\(?[-−–+]?[0-9]+\)?))?\s*$"#,options:.regularExpression) != nil else { return text }
         return text.filter { !$0.isWhitespace }.replacingOccurrences(of:",",with:".")
     }
     /// 粘进格子的一个数。循环小数、小字的次方照字读会变成别的数，换成格子认的写法
     private func readable(_ cell: String) -> String {
         guard panel.form.tool != .base else { return plain(cell) }
         if let v = CalcClip.long(cell) { return "("+v.modeStorageText+")" }
-        var s = plain(cell).replacingOccurrences(of:"(?<=[0-9])\u{202F}(?=[0-9]{3})",with:"",options:.regularExpression)
+        var s = plain(cell).replacingOccurrences(of:"(?<=[0-9])\u{202F}(?=[0-9]{3})",with:"",options:.regularExpression).replacingOccurrences(of:"–",with:"−")
         if let cycle = s.range(of:Calculator.cycle,options:.regularExpression),
            let v = try? SciEnvironment().value(s[cycle].replacingOccurrences(of:Calculator.cycle+"$",with:"rep($1,$2)",options:.regularExpression)) { s.replaceSubrange(cycle,with:"("+v.modeStorageText+")") }
-        if let small = s.range(of:"(?<=[0-9])[⁻⁺]?[⁰¹²³⁴-⁹]+\\s*$",options:.regularExpression) {
+        // 别处抄来的 6.02x10^23，x 是乘号。格子里单独的 x 是变量，只认后面跟着 10 的几次方的。认出来了，同一格里两个数中间的 x 也是；函数里的不动，那是自变量
+        let left = "(?<=[0-9.)π\\]⁰¹²³⁴-⁹])\\s*[xX]\\s*", copied = s.replacingOccurrences(of:left+"(?=\\(?\\s*10\\s*(\\^\\s*\\(?\\s*[-−–+]?[0-9]|[⁻⁺⁰¹²³⁴-⁹]))",with:"×",options:.regularExpression)
+        if copied != s { s = [.define,.table].contains(panel.form.tool) ? copied : copied.replacingOccurrences(of:left+"(?=[0-9.(π])",with:"×",options:.regularExpression) }
+        while let small = s.range(of:"(?<=[0-9])[⁻⁺]?[⁰¹²³⁴-⁹]+(\\s*$)?",options:.regularExpression) {
             let digits = Array("⁰¹²³⁴⁵⁶⁷⁸⁹")
             s.replaceSubrange(small,with:"^("+s[small].filter { !$0.isWhitespace }.map { ch in digits.firstIndex(of:ch).map(String.init) ?? (ch == "⁻" ? "-" : "") }.joined()+")")
         }

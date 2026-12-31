@@ -111,10 +111,12 @@ import SwiftUI
         default: _ = shortcut(key)
         }
     }
+    /// 变量列表里直接敲数就是改选中的那个。小数点设成逗号的时候，逗号就是小数点。gcd(4 写到一半还是隔开参数的逗号
+    func menuText(_ s: String) -> String { s == "," && prefs.comma && panel.page == .memory && editing == nil && !c.listing ? "." : CWLayout.normalized(s) }
     @discardableResult func shortcut(_ raw: String) -> Bool {
         if panel.page == .memory, editing == nil {
             guard currentOptions.indices.contains(currentIndex) else { return false }
-            let name = currentOptions[currentIndex].name, key = CWLayout.normalized(raw)
+            let name = currentOptions[currentIndex].name, key = menuText(raw)
             guard (key.count == 1 && Int(key) != nil) || [".","−","-"].contains(key) else { return false }
             editExpression(variable:name)
             if let n = Int(key) { press(.digit(n)) } else { press(key == "." ? .dot : .minus) }

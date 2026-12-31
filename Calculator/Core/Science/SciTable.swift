@@ -134,6 +134,7 @@ extension SciForm {
     mutating func clearGuesses() {
         if var data = grid {
             for i in 0..<data.count { data.clearGuesses(row:i) }
+            data.hidden = data.hidden.mapValues { _ in [] }
             grid = data
         }
         entries["verifyF"] = nil

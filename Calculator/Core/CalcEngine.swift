@@ -950,14 +950,11 @@ enum Calc {
         func starts(_ a: CalcAtom) -> Bool { switch a { case .sign(let s): switch s { case .digit, .dot, .open, .pi, .e, .ans, .variable, .cw(.random): true; default: false }; case .up: false; default: true } }
         mutating func power() throws -> CalcValue {
             var v = try one()
-            // 科学记数法的 aEn 整体作为底数。普通 ×10ⁿ 仍是两个因子。
-            if i < row.count, case .call(.exponent,_) = row[i], !(i+1 < row.count && row[i+1].is(.cw(.dms))) {
-                let a = v, scale = try one()
-                v = try at(i) { try a.times(scale) }
-            }
             while i < row.count {
                 let u = v
-                if case .up(let r) = row[i] { let e = try inside(r, 0, "右上角还空着。"); i += 1; v = try at(i) { try u.to(e) } }
+                // 科学记数法的 aEn 整体作为底数，a 自己带着平方也一样：2²E3 再平方是 4000 的平方。普通 ×10ⁿ 仍是两个因子。
+                if case .call(.exponent,_) = row[i], !(i+1 < row.count && row[i+1].is(.cw(.dms))) { let scale = try one(); v = try at(i) { try u.times(scale) } }
+                else if case .up(let r) = row[i] { let e = try inside(r, 0, "右上角还空着。"); i += 1; v = try at(i) { try u.to(e) } }
                 else if has(.cw(.dms)) {
                     i += 1
                     for divisor in [60,3600] {

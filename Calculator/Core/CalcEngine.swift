@@ -825,7 +825,7 @@ extension Calculator {
         func digit(_ i: Int) -> Bool { c.indices.contains(i) && c[i].isASCII && c[i].isNumber }
         for i in c.indices {
             if "(（".contains(c[i]) {
-                let name = out.suffix(16); inside.append((name.applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? String(name)).range(of: comma, options: .regularExpression) != nil)
+                let end = out.lastIndex { !$0.isWhitespace }, name = end.map { out[...$0].suffix(16) } ?? ""; inside.append((name.applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? String(name)).range(of: comma, options: .regularExpression) != nil)
             }
             else if ")）".contains(c[i]) { _ = inside.popLast() }
             else if ",，".contains(c[i]), inside.last != true, digit(i - 1), digit(i + 1), digit(i + 2), digit(i + 3), !digit(i + 4) { continue }

@@ -127,10 +127,20 @@ extension KeyProof {
         }
         // E 是不是刚敲的，照整行认：退格以后又写了别的不算，退格、撤消回到刚敲完的样子还算
         for key in [true,false] {
-            func write(_ steps: [String]) { for s in steps { switch s { case "⌫": d.write(.back); case "↶": d.undoWriting(); case "屏7": d.perform(.key(.digit(7))); case "屏×10ˣ": d.write(.scientific); case "变量E": d.perform(.load("E")); default: for ch in s { d.write(typed:String(ch)) } } } }
-            for (steps,want) in [(["=A1E","⌫","屏7","-2"],7),(["=A1E1","⌫","-2"],0.03),(["=A1E-","↶","+2"],300),(["=A1E7","⌫","⌫","变量E","-2"],13),(["=A1E","-","⌫","⌫","变量E","-2"],13),(["=A1E","屏7","⌫","-2"],0.03),
-                (["=A1EE","⌫","-2"],0.03),(["=A1E+","⌫","↶","⌫","1"],15),(["=A1EE","↶","-2"],0.03),(["=A1E-A1E-","⌫","⌫","⌫","⌫","⌫","1"],15)] + (key ? [] : [(["=2E","⌫","屏×10ˣ","$A$1"],2000),(["=2E3","⌫","⌫","屏×10ˣ","$A$1"],2000)]) as [([String],Double)] {
-                restart(); form(.sheet); d.c.scientificKey = key; d.c.memory.store(try CalcValue.scalar(5.0),in:"E"); d.panel.form.entries = ["A1":"3","A17":"9","E1":"5"]; d.pick(1); write(steps); d.settle()
+            func write(_ steps: [String]) { for s in steps { switch s { case "⌫": d.write(.back); case "↶": d.undoWriting(); case "屏7": d.perform(.key(.digit(7))); case "屏×10ˣ": d.write(.scientific); case "AC": d.write(.clear); case "←": d.write(.left); case "→": d.write(.right); case "变量E": d.perform(.load("E")); default: for ch in s { d.write(typed:String(ch)) } } } }
+            var cases: [([String],Double)] = []
+            cases += [(["=A1E","⌫","屏7","-2"],7),(["=A1E1","⌫","-2"],0.03),(["=A1E-","↶","+2"],300),(["=A1E7","⌫","⌫","变量E","-2"],13),(["=A1E","-","⌫","⌫","变量E","-2"],13),(["=A1E","屏7","⌫","-2"],0.03),(["=A1EE","⌫","-2"],0.03),(["=A1EE","↶","-2"],0.03)]
+            cases += [(["=A1E+","⌫","↶","⌫","1"],15),(["=A1E-A1E-","⌫","⌫","⌫","⌫","⌫","1"],15),(["=A1E","←","→","-2"],0.03),(["=A1E-","s","⌫","⌫","1"],15)]
+            // 点进来的 E 又退掉、撤消了，就当没点过：前面敲过的 E 照旧认
+            cases += [(["=A1E","变量E","⌫","-2"],0.03),(["=A1E","变量E","↶","-2"],0.03),(["=A1E-","变量E","⌫","⌫","1"],15),(["=A1E+","变量E","⌫","⌫","1"],15),(["=2E","变量E","⌫","$1"],10),(["=A1E","←","←","变量E","⌫","→","→","-2"],0.03)]
+            cases += [(["=A1E","←","变量E","⌫","→","-2"],0.03),(["=A1E","←","变量E","↶","→","-2"],0.03),(["=A1E","←","变量E","1","⌫","⌫","→","-2"],0.03)]
+            // 改过又撤消、光标右边还有东西、敲了一半的字，都不影响前面敲过的 E
+            cases += [(["=A1E","⌫","变量E","⌫","E","↶","↶","-2"],0.03),(["=A1E","⌫","变量E","AC","=A1E","↶","↶","-2"],0.03),(["=C1E1+A1","变量E","1+","变量E","⌫","⌫","⌫","⌫","E1+E","⌫","⌫","⌫","-2"],10.03),(["=A1E1+2E","↶","↶","$1"],25)]
+            cases += [(["=A1E","←","e","-","↶","→","-2"],0.03),(["=2+A1E","←","←","←","←","e","3","↶","→","→","→","→","-2"],2.03),(["=A1E+1","←","变量E","→","⌫","⌫","⌫","-2"],0.03),(["=A1E-1","←","变量E","→","⌫","⌫","⌫","1"],15),(["=A1E","←","←","←","Cos","变量E","⌫","⌫","→","→","→","-2"],0.03)]
+            if key { cases += [(["=A1E","←","←","屏×10ˣ","⌫","→","→","-2"],0.03),(["=A1E-","←","←","←","屏×10ˣ","⌫","→","→","→","⌫","1"],15)] }
+            else { cases += [(["=A1E","←","←","屏×10ˣ","⌫","⌫","→","→","-2"],0.03),(["=2E","⌫","屏×10ˣ","$A$1"],2000),(["=2E3","⌫","⌫","屏×10ˣ","$A$1"],2000)] }
+            for (steps,want) in cases {
+                restart(); form(.sheet); d.c.scientificKey = key; d.c.memory.store(try CalcValue.scalar(5.0),in:"E"); d.panel.form.entries = ["A1":"3","C1":"2","A17":"9","E1":"5"]; d.pick(1); write(steps); d.settle()
                 let got = try? SciSheet(d.panel.form.entries,.init(angle:.degree,memory:d.c.memory,ans:nil)).values(only:["B1"])["B1"]; try test("\(steps) \(key) 得 \(d.panel.form.entries["B1"] ?? "空")，应 \(want)",near(got?.d,want))
             }
         }

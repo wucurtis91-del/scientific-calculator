@@ -147,5 +147,6 @@ extension SciDataGrid {
         for (i,column) in columns.enumerated() where column.id.hasPrefix("verify") {
             contents[fields[row*columns.count+i].id] = ""
         }
+        for (id,list) in hidden where row < list.count { hidden[id]?[row] = "" }
     }
 }

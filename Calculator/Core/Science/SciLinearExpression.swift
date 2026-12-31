@@ -52,33 +52,37 @@ enum SciLinearTerm {
     }
 
     static func evaluate(_ text: String, env: SciEnvironment, read: (String) throws -> Self) throws -> Self {
-        var p = try SciTokens(Calculator.cellText(text).replacingOccurrences(of:"⁻¹",with:"^(-1)")
-            .replacingOccurrences(of:"•",with:"·").replacingOccurrences(of:"⋅",with:"·"))
+        var p = try SciTokens(Calculator.cellText(text).replacingOccurrences(of:"^(−1)",with:"⁻¹")
+            .replacingOccurrences(of:"•",with:"·").replacingOccurrences(of:"⋅",with:"·"),postfixPowers:true)
         var depth = 0
         let registers = ["MatAns","VctAns","MatA","MatB","MatC","MatD","VctA","VctB","VctC","VctD"]
         // 省略乘号的乘法先于点积，点积先于普通乘除。
         let dot = 3, implied = 4, power = 5
         let priorities = ["+":1,"-":1,"*":2,"/":2,"·":dot,"^":power]
-        func expression(_ min: Int = 0) throws -> Self {
+        func expression(_ min: Int = 0, raised: Bool = false) throws -> Self {
             depth += 1
             guard depth <= 48 else { throw CalcWoe(say:"算式嵌套过深，请拆开计算。") }
             defer { depth -= 1 }
             var a: Self
             if p.pop("-") { a = try Self.scalar(.scalar(-1)).operation("*",expression(power)) }
             else if p.pop("+") { a = try expression(power) }
-            else if p.pop("(") { a = try expression(); try p.close() }
+            else if p.pop("(") { a = try expression(); try p.close(); if raised, p.next == "ᴇ" { return a } }
             else if let key = registers.first(where:{ p.starts($0,foldCase:true) }) {
                 p.index += key.count
                 a = try read(key)
             } else if p.pop("π") || p.word("pi") { a = .scalar(.pi) }
+            else if p.next == "ᴇ" { a = .scalar(.init(.one)) }
             else if p.pop("𝑒") { a = .scalar(.e) }
             else if p.pop("𝐸") { a = try .scalar(env.memory.realValue("E")) }
             else if p.word("ans") {
                 a = try .scalar(env.memory.realAnswer(env.ans))
             } else if let c = p.next, c.isLetter || c == "√" {
                 let start = p.index
-                let token = p.pop("√") ? "sqrt" : p.read(\.isLetter).lowercased()
-                if p.pop("(") {
+                let token = p.pop("√") ? "sqrt" : p.name()
+                if c != "√", p.chars[start..<p.index].allSatisfy({ CalcMemory.names.contains(String($0)) }) {
+                    p.index = start+1
+                    a = try .scalar(env.memory.realValue(String(c)))      // AB(1+2) 是 A 乘 B 乘括号，不是叫 ab 的函数
+                } else if p.pop("(") {
                     let first = try expression(), second = try p.pop(",") ? expression() : nil
                     try p.close()
                     a = try first.call(token,second,env)
@@ -90,6 +94,12 @@ enum SciLinearTerm {
             while true {
                 p.spaces()
                 guard let ch = p.next, ch != ")", ch != "," else { break }
+                if ch == "ᴇ" { a = try a.operation("*",.scalar(env.value(p.scale()))); continue }
+                // A²5 是 A² 乘 5。写成 A^25 就成了 25 次方
+                if ch == "²" || ch == "³" || p.starts("⁻¹") {
+                    p.index += ch == "⁻" ? 2 : 1
+                    a = try a.operation("^",.scalar(.scalar(ch == "²" ? 2 : ch == "³" ? 3 : -1))); continue
+                }
                 if ch == "!" || ch == "%" {
                     // 先处理紧前的标量，再做省略乘号的乘法。复用普通模式的阶乘限制与精确分数。
                     guard case .scalar(let v) = a else { throw Self.mismatch }
@@ -105,7 +115,7 @@ enum SciLinearTerm {
                 else { op = "*"; level = implied; width = 0 }
                 if level < min { break }
                 p.index += width
-                let b = try expression(op == "^" ? level : level+1)
+                let b = try expression(op == "^" ? level : level+1,raised:op == "^")
                 a = try a.operation(op,b)
             }
             return a

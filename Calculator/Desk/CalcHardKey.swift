@@ -82,7 +82,7 @@ enum CalcHardKey: Equatable {
         case .paste(let s): pasteFields(s)
         case .text(let s):
             guard printable(s) else { return false }
-            if gridFull { return true }
+            if gridFull() { return true }
             stop(); panel.error = nil; stored = ""; panel.form.insert(s)
         case .copy,.undo,.pageUp,.pageDown: return false
         }

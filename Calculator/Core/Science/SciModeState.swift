@@ -93,7 +93,7 @@ extension SciForm {
         for (id,key) in keys {
             let raw = layout.fields.first { $0.id == id }.map { data[id] ?? $0.initial } ?? ""
             var shared = raw
-            if raw.lowercased().contains("ans") || raw.contains(where:{ CalcMemory.names.contains(String($0)) }) {
+            if raw.lowercased().contains("ans") || raw.contains(where:{ $0 == "𝐸" || CalcMemory.names.contains(String($0)) }) {
                 // 使用刚才求值时的 Ans 和变量，将该次的数值带到其他模式。
                 shared = SciData.split(raw).map { token in
                     guard let v = try? context.value(token) else { return token }

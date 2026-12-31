@@ -39,10 +39,21 @@ struct SciTokens {
             if next == "-" || next == "+" { sign = String(chars[index]); index += 1 }
             let exp = read(digit)
             if !exp.isEmpty { n += "E"+sign+exp }
+            else if chars[start] == "E", next?.isLetter != true { throw CalcWoe(say:"还没填指数。") }  // 2E 是 ×10ˣ 只写了一半，不是 2 乘变量 E
             else { index = start }
         }
         return n
     }
+    /// 键盘上 ×10ˣ 写的 ᴇ。跟平方一样作用在前面整个数上，(2)ᴇ3² 是 2000 的平方
+    mutating func scale() throws -> String {
+        index += 1
+        let sign = pop("-") ? "-" : ""
+        if sign.isEmpty { _ = pop("+") }
+        let n = read { $0.isASCII && $0.isNumber }
+        guard !n.isEmpty else { throw CalcWoe(say:"还没填指数。") }
+        return "1E"+sign+n
+    }
+    mutating func name() -> String { read { $0.isLetter && !"ᴇ𝑒𝐸".contains($0) }.lowercased() }
     mutating func read(_ accept:(Character)->Bool) -> String {
         spaces()
         let start = index
@@ -99,7 +110,7 @@ extension SciComplex {
     }
 
     static func read(_ text: String, env: SciEnvironment, allowEnd: Bool = true) throws -> SciComplexValue {
-        var p = try SciTokens(Calculator.cellText(text),postfixPowers:true)
+        var p = try SciTokens(Calculator.cellText(text).replacingOccurrences(of:"^(−1)",with:"⁻¹"),postfixPowers:true)   // x⁻¹ 那颗键写的，再平方是平方整个数
         var depth = 0
         func evaluate(_ name: String,_ input: SciComplexValue,_ second: SciComplexValue?) throws -> SciComplexValue {
             let z = input.number, v = second?.number ?? z
@@ -131,16 +142,20 @@ extension SciComplex {
             default: throw CalcWoe(say:"复数模式不支持 \(name)。")
             }
         }
-        func expression(_ minLevel: Int = 0) throws -> SciComplexValue {
+        func expression(_ minLevel: Int = 0, raised: Bool = false) throws -> SciComplexValue {   // raised：正在读 ^ 右边那一截
             depth += 1
             guard depth <= 48 else { throw CalcWoe(say:"算式嵌套过深，请拆开计算。") }
             defer { depth -= 1 }
             var a: SciComplexValue
             if p.pop("-") { a = try expression(max(4,minLevel)).negated }   // 10^−3i 的指数到 3 为止
             else if p.pop("+") { a = try expression(max(4,minLevel)) }
-            else if p.pop("(") { a = try expression(); try p.close(allowEnd:allowEnd) }
+            else if p.pop("(") {
+                a = try expression(); try p.close(allowEnd:allowEnd)
+                if raised, p.next == "ᴇ" { return a }                    // 2^(3)ᴇ2 是 8 × 10²
+            }
             else if p.pop("√") { a = try expression(6).squareRoot() }
             else if p.pop("π") || p.word("pi") { a = .init(.pi) }
+            else if p.next == "ᴇ" { a = .init(.init(.one)) }                 // 前面没有数，就是 1 × 10ⁿ
             else if p.pop("𝑒") { a = .init(.e) }
             else if p.pop("𝐸") { a = env.memory.complexValues["E"] ?? .init(env.memory.read("E")) }
             else if !p.starts("im",foldCase:true), p.word("i") { a = .init(.init(.zero),.init(.one)) }
@@ -153,7 +168,7 @@ extension SciComplex {
                 a = env.memory.complexValues[name] ?? .init(env.memory.read(name))
                 p.index += 1
             } else if p.next?.isLetter == true {
-                let name = p.read(\.isLetter).lowercased()
+                let name = p.name()
                 if name == "e" { a = .init(.e) }
                 else {
                     guard p.pop("(") else { throw CalcWoe(say:"\(name) 后面请加括号。") }
@@ -165,6 +180,7 @@ extension SciComplex {
             while true {
                 p.spaces()
                 guard let op = p.next, op != ")", op != "," else { break }
+                if op == "ᴇ" { a = try a.times(.init(env.value(p.scale()))); continue }
                 // ²、³、⁻¹ 依次作用于左边的值。手写 ^ 仍可嵌套右侧的幂。
                 if op == "²" || op == "³" || p.starts("⁻¹") {
                     let n: Int128 = op == "²" ? 2 : op == "³" ? 3 : -1
@@ -193,7 +209,7 @@ extension SciComplex {
                 let level = ["+":1,"-":1,"*":2,"/":2,"∠":3,"^":5][String(op)] ?? 4
                 if level < minLevel { break }
                 if level != 4 { p.index += 1 }
-                let b = try expression(op == "^" ? level : level+1)
+                let b = try expression(op == "^" ? level : level+1,raised:op == "^")
                 switch op {
                 case "+": a = try a.plus(b)
                 case "-": a = try a.plus(b.negated)

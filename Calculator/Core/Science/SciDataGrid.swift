@@ -35,6 +35,7 @@ struct SciDataGrid: Sendable {
     private(set) var fields: [SciField] = []
     var contents: [String:String] = [:]
     var full: String?                                                    // 行数满了还往下走过，当时说的那句话
+    var hidden: [String:[String]] = [:]                                  // 没显示的预计值，行怎么动它就怎么动
     var groups: [SciGroup] { [.init(title:"",columns:columns.count,fields:fields)] }
     var count: Int { fields.count/columns.count }
 
@@ -69,10 +70,12 @@ struct SciDataGrid: Sendable {
         append(new)
         for k in stride(from:count-1,to:i,by:-1) { update(row(k-1),at:k) }
         update(new,at:i)
+        for (id,list) in hidden where i < list.count { hidden[id]?.insert("",at:i) }
     }
     mutating func remove(_ i: Int) {
         guard (0..<count).contains(i) else { return }
         for k in i..<(count-1) { update(row(k+1),at:k) }
+        for (id,list) in hidden where i < list.count { hidden[id]?.remove(at:i) }
         for f in fields.suffix(columns.count) { contents.removeValue(forKey:f.id) }
         fields.removeLast(columns.count)
         if fields.isEmpty { append(Array(repeating:"",count:columns.count)) }
@@ -94,6 +97,7 @@ struct SciDataGrid: Sendable {
             return descending ? order > 0 : order < 0
         }
         for (i,t) in tuples.enumerated() { update(t.cells,at:i) }
+        for (id,list) in hidden { hidden[id] = tuples.map { list.indices.contains($0.n) ? list[$0.n] : "" } }
     }
     /// 这一行还没填。频数自己带着 1，不算填过
     func blank(_ i: Int) -> Bool { zip(columns,row(i)).allSatisfy { f,v in v.isEmpty || f.id == "freq" && v == "1" } }
@@ -105,6 +109,11 @@ struct SciDataGrid: Sendable {
             if data.allSatisfy(\.isEmpty) { entries[column.id] = ""; continue }
             if column.id == "freq" { data = data.map { $0.isEmpty ? "1" : $0 } }
             entries[column.id] = data.joined(separator:",")
+        }
+        for (id,list) in hidden {
+            var list = Array(list.prefix(n))
+            while list.last == "" { list.removeLast() }
+            entries[id] = list.joined(separator:",")
         }
     }
 }
@@ -142,8 +151,8 @@ extension SciForm {
         let field = fields[index], env = SciEnvironment(angle:calc.angle,memory:calc.memory,ans:calc.ans)
         let value: CalcValue
         if tool == .sheet {
-            // 手动模式显示的是上次重算的数值。正在编辑或看公式时按当前输入求值。
-            if !sheetTools.automatic, sheetTools.showValues, index != selected || replace,
+            // 格子里看见的是上次算好的数，存的就是它：再算一遍，随机数会换掉。正在编辑或看公式时按当前输入求值。
+            if sheetTools.showValues, index != selected || replace,
                let displayed = sheetTools.values[field.id] {
                 value = displayed
             } else {
@@ -179,6 +188,11 @@ extension SciForm {
             limit = statsRowLimit(for:entries)
         }
         grid = try SciDataGrid(columns:columns,raws:columns.map(content),limit:limit)
+        if tool == .table {
+            for id in ["verifyF","verifyG"] where !columns.contains(where:{ $0.id == id }) {
+                if let raw = entries[id], !raw.isEmpty { grid?.hidden[id] = SciData.split(raw) }
+            }
+        }
         focus(0)
     }
     mutating func closeGrid() {

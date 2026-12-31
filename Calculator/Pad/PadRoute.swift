@@ -141,7 +141,7 @@ import Foundation
             let form = panel.form
             guard form.fields.indices.contains(form.selected) else { return }
             panel.form.offset = after ? form.content(form.fields[form.selected]).count : 0
-            panel.form.replace = false; tapped()
+            panel.form.replace = false; panel.form.grid?.full = nil; tapped()
         case .page(let page): if let bank = shelf(page) { panel.bank = panel.bank == bank ? 0 : bank; tapped() }
         default: if let label = padToken(action) { padType(label) }
         }
@@ -199,8 +199,8 @@ import Foundation
         return true
     }
 
-    /// 菜单开着敲 sin、+、( 也是要写算式。编号菜单里的数字和加减归编号
-    private func writes(_ s: String) -> Bool { s.first.map { $0.isLetter || $0.isNumber || "+-−*×/÷.()^√π".contains($0) } ?? false }
+    /// 菜单开着敲 sin、+、( 也是要写算式，小数点设成逗号的时候 ,5 也是。编号菜单里的数字和加减归编号
+    private func writes(_ s: String) -> Bool { s.first.map { $0.isLetter || $0.isNumber || "+-−*×/÷.,()^√π".contains($0) } ?? false }
 
     // MARK: 表单里这颗键写什么字
 

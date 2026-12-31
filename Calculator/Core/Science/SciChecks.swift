@@ -85,7 +85,7 @@ extension SciForm {
         let input = text.replacingOccurrences(of:"->",with:"→").replacingOccurrences(of:"￫",with:"→")
         let parts = input.components(separatedBy:"→")
         if parts.count > 1 {
-            let key = parts[1].trimmingCharacters(in:.whitespacesAndNewlines)
+            let key = parts[1].trimmingCharacters(in:.whitespacesAndNewlines).replacingOccurrences(of:"𝐸",with:"E")
             guard parts.count == 2, CalcMemory.names.contains(key) else { throw CalcWoe(say:"箭头后只填一个变量。") }
             out.variable = key
         }

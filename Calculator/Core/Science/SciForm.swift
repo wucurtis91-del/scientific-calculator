@@ -99,7 +99,7 @@ struct SciForm: Sendable {
     mutating func focus(_ index: Int) {
         let list = fields
         guard list.indices.contains(index) else { return }
-        tableEdit = nil
+        tableEdit = nil; grid?.full = nil
         selected = index; offset = content(list[index]).count; replace = true
     }
     mutating func advance(_ by: Int = 1) {
@@ -119,6 +119,7 @@ struct SciForm: Sendable {
         offset = min(max(0,offset),text.count)
         let editStart = key == "⌫" ? max(0,offset-1) : replace ? nil : offset
         if key != "◀" && key != "▶" { priorEntries = nil }
+        if !key.isEmpty { grid?.full = nil }
         switch key {
         case "◀": offset = max(0,offset-1)
         case "▶": offset = min(text.count,offset+1)

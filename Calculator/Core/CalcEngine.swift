@@ -414,7 +414,7 @@ struct Calculator: Sendable {
         var c = self
         c.finish(); c.out()                                              // 跟敲逗号的时候一样：写完了的先出来，再看停在谁的括号里
         guard let s = c.line.spot.path.last, case .call(let f,_) = CalcLine.get(c.line.row,c.line.spot.path.dropLast())[s.i] else { return false }
-        return f == .log || f.numericArguments != nil || f.analysisFields != nil
+        return f == .log || (f.numericArguments ?? 0) > 1 || f.analysisFields != nil
     }
     mutating func fieldRow() throws -> CalcRow {
         odd = ""; finish()                                               // 没写进去的字已经说过了，不能一直拦着不让存。敲了一半的 si 还是要拦
@@ -498,7 +498,7 @@ struct Calculator: Sendable {
             throw CalcFault(say: "请填一行算式。", spot: .init())
         }
         c.cw = true
-        let s = cellText(s,mixed:"mix($1,$2,$3)")
+        let s = cellText(s,mixed:"mix($1,$2,$3)").replacingOccurrences(of:"^(−1)",with:"^(−1)"+String(out))      // x⁻¹ 那颗键写的，再平方是平方整个数
         // 专项键区输入的 Ans 是上次结果，不能将大写 A 先读成同名变量。
         c.type(s.replacingOccurrences(of:"Ans",with:"ans",options:.caseInsensitive).replacingOccurrences(of:"d/dx(",with:"diff("))
         c.finish()
@@ -717,26 +717,29 @@ extension Calculator {
         }
         swap("(?<=[0-9])\u{202F}(?=[0-9]{3})", "")                         // 三位一分隔的那个窄空格
         t = mixedNumbers(t)
-        swap("^([−-]?[0-9]+\\.[0-9]*)\\(([0-9]+)\\)$", "rep($1,$2)")      // 整段是 0.1(6) 这种循环小数
+        swap(Self.cycle, "rep($1,$2)")
         swap("([0-9]\\.?)[eE]([+\\-−]?[0-9])", "$1E$2"); swap("([0-9.)π²³])\\s*[xX]\\s*(?=[0-9.(√πsctlaeSCTLAE])", "$1*")
         let tiny = Array("⁰¹²³⁴⁵⁶⁷⁸⁹"); var out = "", run = false
         for c in t { let n = tiny.firstIndex(of: c), sign = c == "⁻" ? "-" : c == "⁺" ? "+" : nil; if n != nil || sign != nil { if !run { out += "^"; run = true }; out += n.map(String.init) ?? sign! } else { if run { out.append(Self.out); run = false }; out.append(c) } }
         return out + (run ? String(Self.out) : "")
     }
-    /// 带分数 1 2/3，不能连成 12/3。10 000/250 里的空格是三位一分隔，不是带分数
+    /// 整段是 0.1(6) 这种循环小数，后面还可以跟着 ×10ⁿ
+    static let cycle = #"^\s*([−-]?[0-9]+\.[0-9]*)\(([0-9]+)\)(?=\s*(?:$|[×*·xX]\s*10\s*[\^⁻⁺⁰¹²³⁴-⁹]))"#
+    /// 带分数 1 2/3，不能连成 12/3。10 000/250 里的空格是三位一分隔，不是带分数；1 234 1/2 两样都有
     private static func mixedNumbers(_ s: String,_ form: String = "mix($1,$2,$3)") -> String {
-        guard let re = try? NSRegularExpression(pattern:#"(?<![0-9.])(?<![0-9]\s)([0-9]+)\s+([0-9]{1,2}|[0-9]{3}(?=\s*[/∕⁄]\s*[0-9]{3})|[0-9]{4,})\s*[/∕⁄]\s*([0-9]+)(?![0-9.])"#) else { return s }
+        guard let re = try? NSRegularExpression(pattern:#"(?<![0-9.])(?<![0-9]\s)([0-9]{1,3}(?:\s[0-9]{3})+|[0-9]+)\s+([0-9]{1,2}|[0-9]{3}(?=\s*[/∕⁄]\s*[0-9]{3})|[0-9]{4,})\s*[/∕⁄]\s*([0-9]+)(?![0-9.])"#) else { return s }
         let old = s as NSString, new = NSMutableString(string:s)
         for m in re.matches(in:s,range:NSRange(location:0,length:old.length)).reversed() {
-            let n = old.substring(with:m.range(at:2)), d = old.substring(with:m.range(at:3))
-            if n.count == 3, n.hasPrefix("0") || (Double(n) ?? 0) >= (Double(d) ?? 0) { continue }
-            new.replaceCharacters(in:m.range,with:re.replacementString(for:m,in:s,offset:0,template:form))
+            let whole = old.substring(with:m.range(at:1)), n = old.substring(with:m.range(at:2)), d = old.substring(with:m.range(at:3)), plain = whole.filter { !$0.isWhitespace }
+            if n.count == 3, plain != whole || n.hasPrefix("0") || (Double(n) ?? 0) >= (Double(d) ?? 0) { continue }
+            new.replaceCharacters(in:m.range,with:form.replacingOccurrences(of:"$1",with:plain).replacingOccurrences(of:"$2",with:n).replacingOccurrences(of:"$3",with:d))
         }
         return new as String
     }
     /// 格子里的字交给哪一种读法之前都先过这一道：带分数是一个数，A 后面紧跟 sin( 是 A 乘正弦，不是反正弦
     static func cellText(_ s: String, mixed form: String = "($1+$2/$3)") -> String {
-        mixedNumbers(s,form).replacingOccurrences(of:#"(?<!Mat)(?<!Vct)A(?=(sin|cos|tan)h?\()"#,with:"(A)",options:.regularExpression)
+        mixedNumbers(s,form).replacingOccurrences(of:#"(?<=[0-9])\s(?=[0-9]{3}(?![0-9]))"#,with:"",options:.regularExpression)
+            .replacingOccurrences(of:#"(?<!Mat)(?<!Vct)A(?=(sin|cos|tan)h?\()"#,with:"(A)",options:.regularExpression)
     }
     private static let out: Character = "\u{E000}"                       // 小字写完了，从右上角出来
     private mutating func feed(_ c: Character) {
@@ -749,7 +752,8 @@ extension Calculator {
             }
             // 一颗一颗敲的 ->、<=、>=：前一个字已经落下了，跟上来的这个把它换掉
             if word.isEmpty, now == nil, line.spot.at > 0 {
-                let left = line.here[line.spot.at-1]
+                let left = line.here[line.spot.at-1], over = overwrite
+                overwrite = false; defer { overwrite = over }             // 前一个字落下时已经盖掉一个，换掉它不再多盖一个
                 if c == ">", !verify, left.is(.sub) || left.is(.minus) { line.back(); hit(.cw(.store)); return }
                 if c == "=", verify, left.is(.cw(.relation(.less))) || left.is(.cw(.relation(.greater))) {
                     line.back(); hit(.cw(.relation(left.is(.cw(.relation(.less))) ? .atMost : .atLeast))); return
@@ -799,6 +803,10 @@ extension Calculator {
         case "³": hit(.power); if line.here.isEmpty { hit(.digit(3)); line.leave() }
         case "√": settle(); hit(.root); mark()
         case "π": settle(); hit(.pi)
+        case "ᴇ":                                                        // 格子里 ×10ˣ 那颗键写的，跟主屏那颗键一样。2^(3)ᴇ2 的指数到括号为止
+            if before?.is(.close) == true, line.here.first?.is(.open) == true, soft.last == false, soft.count == line.spot.path.count,
+               let s = line.spot.path.last, case .up = CalcLine.get(line.row,line.spot.path.dropLast())[s.i] { line.leave(); soft.removeLast() }
+            hit(.scientific); mark()
         case "𝑒": settle(); hit(.e)                                        // 格子里 e 那颗键写的，跟 2e3 的 e 分得开
         case "(": if soft.last == false, soft.count == line.spot.path.count, line.here.isEmpty, let s = line.spot.path.last, wraps(CalcLine.get(line.row, line.spot.path.dropLast())[s.i]) { soft[soft.count - 1] = true } else { settle(call: true); hit(.open) }      // √( 和 sin( 的括号就是它自己那一格
         case ")": out(); if soft.last == true, soft.count == line.spot.path.count, !line.opened { line.leave(); soft.removeLast() } else { hit(.close); soft = Array(soft.prefix(line.spot.path.count)) }

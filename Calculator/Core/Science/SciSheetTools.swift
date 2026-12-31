@@ -13,23 +13,24 @@ struct SciSheetTools: Sendable {
     var automatic = true, showValues = true
     private(set) var values: [String:CalcValue] = [:]
     private var texts: [String:String] = [:]                             // values 是照哪几格的字算出来的
-    private var whole: [String:String]?                                  // 整张是照着这些字算的。补算过一格就不算整张了，等下一次重算
-    var previewError: String?
-
     /// 除了格子里的字，还照着哪些变量、函数、单位算的
     private struct Ground: Equatable, Sendable {
-        let angle: CalcAngle, variables: [String:CalcValue], functions: [CalcCall:CalcRow], ans: CalcValue?
-        init(_ env: SciEnvironment) { angle = env.angle; variables = env.memory.values; functions = env.memory.functions; ans = env.ans }
+        let angle: CalcAngle, rounding: CWRounding, variables: [String:CalcValue], complex: [String:CalcComplex], functions: [CalcCall:CalcRow], ans: CalcValue?, complexAns: CalcComplex?
+        init(_ env: SciEnvironment) {
+            let m = env.memory; angle = env.angle; rounding = m.rounding; variables = m.values; complex = m.complexValues; functions = m.functions; ans = env.ans; complexAns = m.complexAns
+        }
     }
     private var ground: Ground?
-    mutating func show(_ new: [String:CalcValue], of cells: [String:String],_ env: SciEnvironment? = nil) { values = new; texts = cells; whole = cells; ground = env.map(Ground.init); previewError = nil }
-    /// 只这一格先算新了
-    mutating func put(_ v: CalcValue, at id: String, of cells: [String:String]) { values[id] = v; texts[id] = cells[id]; whole = nil }
-    mutating func hide() { values = [:]; texts = [:]; whole = nil }
+    var previewError: String?
+
+    mutating func show(_ new: [String:CalcValue], of cells: [String:String], _ env: SciEnvironment) { values = new; texts = cells; ground = Ground(env); previewError = nil }
+    /// 只这一格先算新了，别的还等着重算
+    mutating func put(_ v: CalcValue, at id: String, of cells: [String:String]) { values[id] = v; texts[id] = cells[id]; ground = nil }
+    mutating func hide() { values = [:]; texts = [:]; ground = nil }
     /// 这一格上次算出来的数。算过以后又改过字的不作数
     func value(_ id: String, in cells: [String:String]) -> CalcValue? { texts[id] == cells[id] ? values[id] : nil }
-    /// 整张算过以后一格都没改过。给了 env 的，变量、函数、单位也得没变过
-    func current(_ cells: [String:String],_ env: SciEnvironment? = nil) -> Bool { whole == cells && (env == nil || ground == nil || ground == env.map(Ground.init)) }
+    /// 算过以后格子、变量、函数、单位都没改过
+    func current(_ cells: [String:String], _ env: SciEnvironment) -> Bool { texts == cells && ground == Ground(env) }
     /// 填的就是一个数：照写的留着、照写的露着，点在哪两位中间，光标就落在哪。常数只算十位，写得更长的会舍掉，露着的就得是舍过的
     static func literal(_ s: String) -> Bool {
         guard s.range(of: #"^[−-]?([0-9]+\.?[0-9]*|\.[0-9]+)$"#, options: .regularExpression) != nil else { return false }

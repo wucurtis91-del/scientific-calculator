@@ -36,7 +36,7 @@ struct SciInput: View {
     private var loose: Bool { span > wide }
     @State private var place = ScrollPosition()                          // 左右也能滚的时候，滚到哪儿自己定
     @State private var seen = Seen()
-    private final class Seen { var view = CGRect.zero }                  // 这会儿看得见里头的哪一块
+    private final class Seen { var view = CGRect.zero, going = false }   // 这会儿看得见里头的哪一块；正往写着的那一格滚
     /// 左右也能滚的那种，格子在哪自己算：五列的格子是一排排现画的，scrollTo 只认得在哪一排。center：放到中间；不是的话露全了就行
     private var spot: CGRect {
         let step = (span-18*u+4*u)/5, tall: CGFloat = tight ? 46 : 52, edge = (tight ? 6 : 9)*u
@@ -82,10 +82,10 @@ struct SciInput: View {
                 }.modifier(Loosely(on:loose,place:$place) { now in
                     // 转过来、弹出一句话，看得见的那块大小变了：正在写的那一格跟着露出来
                     // 自己滚去看别处的，不拉回来：原来就看不见那一格的不管
-                    let old = seen.view, fresh = old.size != now.size, kept = old.width == 0 || abs(old.width-now.width) > 1 || old.intersects(spot); seen.view = now
+                    let old = seen.view, fresh = old.size != now.size, kept = old.width == 0 || seen.going || abs(old.width-now.width) > 1 || old.intersects(spot); seen.view = now
                     if fresh, kept, now.width > 0 { Task { glide(center:false,quick:true) } }
                 }).scrollBounceBehavior(.basedOnSize,axes:loose ? [.vertical,.horizontal] : .vertical).modifier(SoftEnds(tall:18*u))
-                .onScrollPhaseChange { _,now in if now == .tracking || now == .interacting { settling?.cancel() } }
+                .onScrollPhaseChange { _,now in if now == .tracking || now == .interacting { settling?.cancel(); seen.going = false } }
                 .safeAreaInset(edge:.bottom,spacing:0) { notice.allowsHitTesting(false).animation(still ? nil : Moves.fade(0.12),value:desk.panel.error ?? desk.stored) }
                 .onChange(of:desk.panel.error) { _,now in                // 正在写的那一格给这句话挡住了，就往上让一点；没挡住的不动
                     if now != nil { reach(scroller,nil) }
@@ -104,7 +104,11 @@ struct SciInput: View {
     /// 滚到正在写的那一格。带动画的这一下有时滚不过去，等它该停的时候再放准一次
     private func reach(_ scroller: ScrollViewProxy,_ anchor: UnitPoint?) {
         guard let id = form.active?.id else { return }
-        if loose { glide(center:anchor != nil); return }
+        if loose {
+            seen.going = true; settling?.cancel(); glide(center:anchor != nil)
+            settling = Task { await Moves.wait(0.4); if !Task.isCancelled { seen.going = false } }
+            return
+        }
         withAnimation(still ? nil : Moves.step) { scroller.scrollTo(id,anchor:anchor) }
         settling?.cancel()
         settling = Task { await Moves.wait(0.3); if !Task.isCancelled, form.active?.id == id { scroller.scrollTo(id,anchor:anchor) } }

@@ -312,7 +312,7 @@ extension KeyProof {
         fresh(.polynomial); d.write(typed:"123"); d.pick(1); d.pick(0); d.write(pasted:String(repeating:"7",count:161)); try test("放不下的不先擦掉原来的",d.writing.text == "123" && d.panel.error != nil)
         // 16 表格里带随机数的，存看得见的那个
         fresh(.sheet); d.write(typed:"R"); d.write(.back); d.write(.clear); d.panel.form.entries["A1"] = "=Ran#"; let seen = try SciSheet(d.panel.form.entries,env()).values()["A1"]!
-        d.panel.form.sheetTools.show(["A1":seen],of:d.panel.form.entries); d.panel.form.focus(5); d.storeCell(at:0,in:"B"); try test("随机数存的是看得见的那个",d.c.memory.values["B"]?.d == seen.d)
+        d.panel.form.sheetTools.show(["A1":seen],of:d.panel.form.entries,.init(angle:d.c.angle,memory:d.c.memory,ans:d.c.ans)); d.panel.form.focus(5); d.storeCell(at:0,in:"B"); try test("随机数存的是看得见的那个",d.c.memory.values["B"]?.d == seen.d)
         // 17 翻着旧的一条，复制的就是那一条
         restart(); say("5+6"); d.press(.equals); say("9*11"); d.press(.equals); say("1+1"); d.press(.equals); d.browse = 0
         _ = d.copyOutput(); let first = CalcClip.text; d.browse = nil; _ = d.copyOutput(); let last = CalcClip.text

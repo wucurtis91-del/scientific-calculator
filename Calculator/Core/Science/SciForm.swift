@@ -168,7 +168,7 @@ struct SciForm: Sendable {
     }
 
     /// 逐项的 x 旁边两列预计值。x 改了它们跟着挪，撤消的时候一起回去。数据表里只管这一行，没露出来的那一列也在内
-    struct Beside: Hashable, Sendable { fileprivate let values: [String:String?], tucked: [String:String] }
+    struct Beside: Hashable, Sendable { fileprivate let values: [String:String?], tucked: [String:String], paired: Bool }      // paired：这一行的 x 正从空着填起来
     private var besides: [String]? {
         guard tool == .table, fields.indices.contains(selected) else { return nil }
         if let grid {
@@ -181,12 +181,15 @@ struct SciForm: Sendable {
         get {
             guard let ids = besides else { return nil }
             let row = grid.map { selected/$0.columns.count } ?? 0
-            return .init(values:Dictionary(uniqueKeysWithValues:ids.map { ($0,grid == nil ? entries[$0] : grid?.contents[$0]) }),tucked:grid?.tucked.mapValues { $0[row] } ?? [:])
+            return .init(values:Dictionary(uniqueKeysWithValues:ids.map { ($0,grid == nil ? entries[$0] : grid?.contents[$0]) }),tucked:grid?.tucked.mapValues { $0[row] } ?? [:],paired:grid?.paired == row)
         }
         set {
             guard let newValue, let ids = besides, Set(ids) == Set(newValue.values.keys) else { return }
             for (id,value) in newValue.values { if grid == nil { entries[id] = value } else { grid?.contents[id] = value } }
-            if let grid { for (id,value) in newValue.tucked { self.grid?.tucked[id]?[selected/grid.columns.count] = value } }
+            if let grid {
+                let row = selected/grid.columns.count; self.grid?.paired = newValue.paired ? row : nil
+                for (id,value) in newValue.tucked { self.grid?.tucked[id]?[row] = value }
+            }
             tableEdit = nil                                              // 下一次改 x，从撤回来的样子重新对
         }
     }

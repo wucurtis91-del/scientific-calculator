@@ -77,7 +77,7 @@ struct SciPen: Sendable {
             if let why = c.say { c = old; c.explain(CalcWoe(say: why)) }
         }
     }
-    /// 这个工具里的 x 是自变量
+    /// 写的是 x 的函数，粘进来的 x 是自变量
     private var ofX: Bool { tool.map([.define, .table, .integral, .derivative, .sigma, .product, .solver].contains) ?? false }
     /// 粘进来的一段。带分数、循环小数这些别处抄来的写法先换成这里认的
     mutating func paste(_ s: String, over: Bool = false) { insert(CalcRow.reading(Self.tidied(s, tongue, variable: ofX), tongue, angle: calc.angle, saved: false), over: over) }
@@ -91,7 +91,7 @@ struct SciPen: Sendable {
         if tongue.digits { return s }
         guard tongue == .list else { return Calculator.tidy(Substring(s), times: false, variable: variable) }
         // 一列数用空格隔开的，跟一个一个敲一样，一个空格一项。1 2/3 是带分数，3 + 4 是一项
-        return SciData.split(s).map { Calculator.tidy(Substring($0), times: false, list: true).replacingOccurrences(of: #"(?<=[0-9.)%!πe\x{E000}])\s+"# + Calculator.fresh, with: ",", options: .regularExpression) }.joined(separator: ",")
+        return SciData.split(s).map { Calculator.tidy(Substring($0), times: false, list: true).replacingOccurrences(of: "(?<=" + Calculator.itemEnd + #")\s+"# + Calculator.itemStart, with: ",", options: .regularExpression) }.joined(separator: ",")
     }
     /// 引用一格。空着的先写等号；会跟旁边的数连成别的，就给它加上括号
     mutating func refer(_ cell: String) {
@@ -342,6 +342,7 @@ extension CalcRow {
                 out += [.sign(.open)] + self[i ..< end] + [.sign(.close)]; i = end; continue
             }
             if a.word == "E", last?.figure == true { out.append(.sign(.mul)) }      // 行号还没写
+            if a.figure, case .sign(.variable)? = last { out.insert(.sign(.open), at: out.count - 1); out.append(.sign(.close)) }      // x2 是 x 乘 2，不是一格
             out.append(a.slots.indices.reduce(a) { $0.with($1, a.slots[$1].parted) }); i += 1
         }
         return out

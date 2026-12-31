@@ -162,9 +162,9 @@ extension SciForm {
         let field = fields[index], env = SciEnvironment(angle:calc.angle,memory:calc.memory,ans:calc.ans)
         let value: CalcValue
         if tool == .sheet {
-            // 存看得见的那个数：手动模式露着上次重算的，带随机数的再算一遍就变了。正在编辑、看公式的时候按当前输入求值。
+            // 存看得见的那个数：手动模式露着上次重算的，带随机数的再算一遍就变了。手动时正在编辑的那一格按当前输入求值。
             // 自动重算还没跟上的（改了别的格子、改了变量），当场把这一格算新，露着的也换成它，存的和看见的还是同一个
-            if index != selected || replace, let displayed = shownValue(field.id), !sheetTools.automatic || sheetTools.current(entries,env) {
+            if let displayed = shownValue(field.id), sheetTools.automatic ? sheetTools.current(entries,env) : index != selected || replace {
                 value = displayed
             } else {
                 guard let v = try SciSheet(entries,env).values(only:[field.id])[field.id] else { throw empty }

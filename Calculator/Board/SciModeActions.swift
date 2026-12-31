@@ -169,14 +169,13 @@ struct SciSheetWatch: View {
             }
     }
 
-    @MainActor private static var done: PreviewKey?                      // 露着的数是照哪一份算的
     private struct PreviewKey: Equatable {
-        let cells: [String:String], automatic: Bool, angle: CalcAngle
+        let cells: [String:String], automatic: Bool, angle: CalcAngle, rounding: CWRounding
         let variables: [String:CalcValue], functions: [CalcCall:CalcRow], ans: CalcValue?
         let complexValues: [String:CalcComplex], complexAns: CalcComplex?
     }
     private var previewKey: PreviewKey {
-        PreviewKey(cells:form.entries,automatic:form.sheetTools.automatic,angle:desk.c.angle,
+        PreviewKey(cells:form.entries,automatic:form.sheetTools.automatic,angle:desk.c.angle,rounding:desk.c.memory.rounding,
                    variables:desk.c.memory.values,functions:desk.c.memory.functions,ans:desk.c.ans,
                    complexValues:desk.c.memory.complexValues,complexAns:desk.c.complexAns)
     }
@@ -188,14 +187,14 @@ struct SciSheetWatch: View {
             return
         }
         // 手机转屏整页重摆，字和变量都没动过的不重算，带随机数的格子不跟着变
-        guard key.automatic, Self.done != key || !form.sheetTools.current(key.cells) else { return }
+        guard key.automatic, !form.sheetTools.current(key.cells,env) else { return }
         do {
             try await Task.sleep(for:.milliseconds(160))
             let start = env, snapshot = SciSheet(key.cells,start)
             let task = Task.detached(priority:.userInitiated) { try CalcRoom.deep { try snapshot.values() } }
             let values = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
             guard !Task.isCancelled, key == previewKey, form.tool == .sheet else { return }
-            desk.panel.form.sheetTools.show(values,of:key.cells,start); Self.done = key
+            desk.panel.form.sheetTools.show(values,of:key.cells,start)
         } catch {
             guard !Task.isCancelled, key == previewKey, form.tool == .sheet else { return }
             desk.panel.form.sheetTools.hide()

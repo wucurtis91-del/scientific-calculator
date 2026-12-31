@@ -191,7 +191,7 @@ extension SciComplex {
                 if let answer = env.memory.complexAns { a = answer }
                 else { a = try .init(env.memory.realAnswer(env.ans)) }
             } else if let key = p.next, CalcMemory.names.contains(String(key)),
-                      !["abs","arg","conj","exp","cos","asin","acos","atan"].contains(where:{ p.starts($0,foldCase:true) }) {
+                      !["abs","arg","conj","exp","cos","asin","acos","atan"].contains(where:{ [$0,$0.capitalized,$0.uppercased()].contains { p.starts($0) } }) {      // ABsin 是 A × B × sin，不是 abs
                 let name = String(key)
                 a = env.memory.complexValues[name] ?? .init(env.memory.read(name))
                 p.index += 1

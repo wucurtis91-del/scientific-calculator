@@ -125,8 +125,9 @@ extension SciForm {
         let step = try env.value(entries["row2_2"] ?? "1")
         let previous = try env.value(table.row(index-1)[0])
         let x = try previous.plus(negative ? step.negated : step)
-        table.contents[table.fields[index*table.columns.count].id] = x.modeStorageText
-        table.clearGuesses(row:index)
+        let old = table.row(index)[0], new = x.modeStorageText
+        table.contents[table.fields[index*table.columns.count].id] = new
+        if !old.isEmpty, old != new { table.clearGuesses(row:index) }    // 空着的头一回填，是给旁边写好的预计值配上
         grid = table
         changed(); focus(index*table.columns.count)
     }
@@ -134,7 +135,7 @@ extension SciForm {
     mutating func clearGuesses() {
         if var data = grid {
             for i in 0..<data.count { data.clearGuesses(row:i) }
-            data.tucked = data.tucked.mapValues { $0.map { _ in "" } }
+            for (id,cells) in data.tucked { data.tucked[id] = Array(repeating:"",count:cells.count) }
             grid = data
         }
         entries["verifyF"] = nil

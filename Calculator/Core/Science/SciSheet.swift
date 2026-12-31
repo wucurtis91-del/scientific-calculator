@@ -68,10 +68,10 @@ struct SciSheet {
         }
         return result + s.substring(from:at)
     }
-    // 2B1 位移到 E 列须写成 2×E1，否则计算器会把 2E1 读成二十。
+    // 2B1 位移到 E 列写成 2(E1)，否则计算器会把 2E1 读成二十。不补乘号，6÷2B1 先算的是 2B1。
     static func reference(_ name: String, after previous: Character?) -> String {
         guard name.hasPrefix("E"), let previous, previous.isNumber || previous == "." else { return name }
-        return "×"+name
+        return "("+name+")"
     }
     static func shift(_ text: String, down: Int, right: Int, markInvalid: Bool = false) throws -> String {
         try replace(addressRE,in:text) { cell,previous in
@@ -104,6 +104,7 @@ struct SciSheet {
             if formula, text.contains("?"), text.range(of:#"\?(?:\?|\$?[0-9]+)|[A-E]\?"#,options:.regularExpression) != nil {
                 throw ReferenceFailure.shiftedOutside
             }
+            var slips = [CalcValue]()
             let expr = try Self.replace(Self.formulaRE,in:text) { token,_ in
                 let token = token.uppercased().filter { !$0.isWhitespace }
                 let value: CalcValue
@@ -123,10 +124,12 @@ struct SciSheet {
                     let (c,r) = try Self.address(token)
                     value = try lookup(Self.label(c,r))
                 }
-                return "(" + value.modeStorageText + ")"
-            }.replacingOccurrences(of:#"(?<=[0-9.])\s+E(?![A-Za-z])"#,with:"(E)",options:.regularExpression)      // 2 E+3 是变量 E，不是 2E+3
+                // 原样交过去。先写成十几位的字再读回来，1/(A1−e) 会从除以 0 变成一个很大的数
+                slips.append(value)
+                return UnicodeScalar(Calculator.slip+slips.count-1).map { String(Character($0)) } ?? "?"
+            }
             do {
-                let raw = try env.value(expr)
+                let raw = try env.value(expr,slips:slips)
                 // 常数先固定至十位有效数字，再给引用者使用。公式本身保留完整计算精度。
                 let result = try formula ? raw : CWRounding.normal.apply(raw)
                 memo[id] = result

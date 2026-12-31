@@ -72,16 +72,15 @@ extension SciForm {
             calc.rememberComplex(z,storing:result.variable)
         } else if let v = result.ans {
             calc.remember(v)
-            if let key = result.variable { calc.memory.values[key] = v }
+            if let key = result.variable { calc.memory.store(v,in:key) }
         }
         if !result.registerValues.isEmpty { confirmElements(result.registerValues) }
         if let values = result.sheet {
-            sheetTools.values = values
-            sheetTools.previewError = nil
+            sheetTools.show(values,of:entries)
         }
         if tool == .table { tableEdit = nil }
         if let xs = result.tableInputs { entries["tableX"] = xs }
-        if let end = result.tableEnd { calc.memory.values["x"] = end }
+        if let end = result.tableEnd { calc.memory.store(end,in:"x") }
         if let samples = result.trials { trials = samples }
         if let rhs = result.rightHandSide { rightHandSide = rhs }
 
@@ -93,7 +92,7 @@ extension SciForm {
         for (id,key) in keys {
             let raw = layout.fields.first { $0.id == id }.map { data[id] ?? $0.initial } ?? ""
             var shared = raw
-            if raw.lowercased().contains("ans") || raw.contains(where:{ $0 == "𝐸" || CalcMemory.names.contains(String($0)) }) {
+            if raw.lowercased().contains("ans") || raw.contains(where:{ CalcMemory.names.contains(String($0)) }) {
                 // 使用刚才求值时的 Ans 和变量，将该次的数值带到其他模式。
                 shared = SciData.split(raw).map { token in
                     guard let v = try? context.value(token) else { return token }

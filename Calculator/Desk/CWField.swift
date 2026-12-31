@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 在定义函数或填表时临时借用按键。整行提交，取消时原样退回到原来的光标和计算记录。
+/// 定义函数、给变量赋值时临时借用计算那一页。整行提交，取消时原样退回到原来的光标和计算记录。
 struct CWField {
     let title: String
     let function: CalcCall?
@@ -14,19 +14,6 @@ struct CWField {
 }
 
 @MainActor extension CalcDesk {
-    var fieldSupported: Bool {
-        let form = panel.form
-        guard panel.isForm, form.fields.indices.contains(form.selected) else { return false }
-        let selected = form.fields[form.selected]
-        if form.tool == .sheet || form.tool == .complex || form.tool == .base { return false }
-        if selected.id == "linearExpression" || selected.id == "statExpression" { return false }
-        if form.tool == .solver && form.selected == 0 { return false }
-        if form.grid == nil && [.stats,.regression,.binomialCD,.binomialPD,.poissonCD,.poissonPD].contains(form.tool),
-           form.selected == 0 { return false }
-        if form.tool == .table, form.choice("series") != 0, form.selected >= 2 { return false }
-        return true
-    }
-
     func editExpression(function: CalcCall? = nil, variable: String? = nil) {
         guard editing == nil else { return }
         stop()
@@ -41,17 +28,7 @@ struct CWField {
             label = key.rawValue+"(x)"
             row = c.memory.functions[key] ?? []
             original.basic()
-        } else {
-            guard fieldSupported else { return }
-            let form = panel.form, field = form.fields[form.selected]
-            label = field.name
-            let text = form.content(field).trimmingCharacters(in:.whitespaces)
-            if text.isEmpty { row = [] }
-            else {
-                do { row = try Calculator.parse(text,angle:c.angle) }
-                catch { panel.error = Self.message(error); return }
-            }
-        }
+        } else { return }
         editing = CWField(title:label,function:function,variable:variable,prior:c,panel:original,undo:undo,position:focus,
                           engineering:engShift,exact:forceExact)
         var scratch = Calculator()
@@ -88,25 +65,17 @@ struct CWField {
                 restore(saved)
                 c.memory = memory
                 panel.updateDefinitions(memory)
-            } else {
-                let raw = try row.formulaText()
-                if !row.isEmpty {
-                    try Calc.checkSyntax(row)
-                    try Calc.checkSyntax(Calculator.parse(raw,angle:c.angle))
-                }
-                restore(saved)
-                panel.form.edit("AC")
-                if !raw.isEmpty { panel.form.insert(raw) }
-                panel.error = nil
             }
         } catch { c.explain(error); tapped() }
     }
 
     func fieldOptions(_ choices: [CWOption]) -> [CWOption] {
-        guard let field = editing else { return choices }
+        // 从填写页打开的菜单也一样：选了就写进正在写的那一格，不留只在计算那一页有用的
+        guard editing != nil || panel.filling else { return choices }
+        let busy = editing?.function ?? (panel.form.tool == .define ? panel.form.selected == 0 ? .fx : .gx : nil)
         if panel.page == .cw(.functions) {
             return choices.filter {
-                if case .key(.call(let f)) = $0.action { return f != field.function }
+                if case .key(.call(let f)) = $0.action { return f != busy }
                 return false
             }
         }

@@ -16,18 +16,18 @@ struct SciModeActions: View {
         } else if form.tool == .complex && form.choice("verify") == 1, let rhs = form.rightHandSide {
             controls {
                 action("沿用右式") { draft in
-                    draft.focus(0); draft.edit(rhs)
+                    draft.focus(0); draft.insert(rhs)
                 }
             }
         }
     }
 
     private func perform(_ change: (inout SciForm) throws -> Void) {
-        desk.stop(); desk.tapped(); desk.panel.error = nil; desk.stored = ""
+        desk.settle(); desk.stop(); desk.tapped(); desk.panel.error = nil; desk.stored = ""
         var copy = form
         do {
             try change(&copy)
-            desk.panel.form = copy
+            desk.panel.form = copy; desk.pen = desk.writing
         } catch { desk.panel.error = CalcDesk.message(error) }
     }
 
@@ -71,7 +71,7 @@ struct SciModeActions: View {
         }
         if form.choice("additional") == 1 {
             menu("插入统计量") {
-                form.statisticSymbols.map { symbol in item(symbol) { $0.insertStatistic(symbol) } }
+                form.statisticSymbols.map { symbol in .init(desk.tr(symbol)) { desk.write(form.statistic(symbol),into:"statExpression") } }
             }
         }
         if form.tool == .table && form.choice("verify") == 1 {
@@ -106,13 +106,10 @@ struct SciModeActions: View {
                 item(previous+" → "+target) { try $0.copyRegister(previous,to:target,env:env,history:desk.panel.history) }
             })
         }
-        if let i = form.fields.firstIndex(where:{ $0.id == "linearExpression" }) {
+        if form.fields.contains(where:{ $0.id == "linearExpression" }) {
             menu("插入变量") {
                 slots.map { key in
-                    item(key) { draft in
-                        if draft.selected != i { draft.focus(i) }
-                        draft.edit(key)
-                    }
+                    .init(desk.tr(key)) { desk.write(.init(key,[.word(key)]),into:"linearExpression") }
                 }
             }
         }
@@ -134,6 +131,7 @@ struct SciModeActions: View {
                         + (form.sheetTools.clipboard == nil ? [] : [item("粘贴") { try $0.pasteCell() }])
                         + [item("填充公式") { $0.sheetTools.selection = .fill },
                            item("填充值") { $0.sheetTools.selection = .constant },
+                           item("往下填满") { try $0.fillColumn(env:env) },
                            item("清空本格") { $0.edit("AC") }]
                     }
                     action("引用") { $0.sheetTools.selection = .reference }
@@ -151,7 +149,19 @@ struct SciModeActions: View {
                 Text(desk.tr("剩余 \(remaining) 字节")).font(Ink.font(12*u))
                     .monospacedDigit().foregroundStyle(Ink.grey).padding(.horizontal,5*u)
             }
-        }.task(id:previewKey) { await preview() }
+        }.task(id:form.entries) {
+            do { remaining = try SciSheet.remainingBytes(form.entries); sizeWarning = nil } catch { sizeWarning = CalcDesk.message(error) }
+        }
+    }
+}
+
+/// 表格自动重算，挂在填写页上。上面那排操作跟着窗口换地方的时候不重来，带随机数的格子不跟着变
+struct SciSheetWatch: View {
+    let desk: CalcDesk
+    private var form: SciForm { desk.panel.form }
+    private var env: SciEnvironment { .init(angle:desk.c.angle,memory:desk.c.memory,ans:desk.c.ans) }
+    var body: some View {
+        Color.clear.allowsHitTesting(false).accessibilityHidden(true).task(id:previewKey) { await preview() }
             .onChange(of:form.selected) { previous,_ in
                 // 外接键盘的 Tab 和上下箭头也会提交前一个单元格。
                 let snapshot = env
@@ -172,12 +182,8 @@ struct SciModeActions: View {
 
     private func preview() async {
         let key = previewKey
-        do {
-            remaining = try SciSheet.remainingBytes(key.cells)
-            sizeWarning = nil
-        } catch {
-            sizeWarning = CalcDesk.message(error)
-            if key.automatic { desk.panel.form.sheetTools.values = [:] }
+        guard (try? SciSheet.remainingBytes(key.cells)) != nil else {
+            if key.automatic { desk.panel.form.sheetTools.hide() }
             return
         }
         guard key.automatic else { return }
@@ -187,11 +193,10 @@ struct SciModeActions: View {
             let task = Task.detached(priority:.userInitiated) { try CalcRoom.deep { try snapshot.values() } }
             let values = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
             guard !Task.isCancelled, key == previewKey, form.tool == .sheet else { return }
-            desk.panel.form.sheetTools.values = values
-            desk.panel.form.sheetTools.previewError = nil
+            desk.panel.form.sheetTools.show(values,of:key.cells)
         } catch {
             guard !Task.isCancelled, key == previewKey, form.tool == .sheet else { return }
-            desk.panel.form.sheetTools.values = [:]
+            desk.panel.form.sheetTools.hide()
             desk.panel.form.sheetTools.previewError = CalcDesk.message(error)
         }
     }

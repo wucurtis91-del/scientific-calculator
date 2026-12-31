@@ -12,15 +12,6 @@ extension SciForm {
         return model + pair
     }
 
-    mutating func insertStatistic(_ symbol: String) {
-        guard let i = fields.firstIndex(where:{ $0.id == "statExpression" }) else { return }
-        if selected != i { focus(i) }
-        if symbol.hasSuffix("(") && SciNormal.keys.contains(symbol) { edit(symbol); return }
-        // 估计和标准化是后缀操作，重新选中已有算式时保留刚输入的自变量。
-        if symbol == "t" || SciRegression.Fit.estimates.contains(symbol) { replace = false }
-        edit("["+symbol+"]")
-    }
-
     func statisticsResult(_ env: SciEnvironment) throws -> SciReport {
         let paired = tool == .regression || choice("count") == 1
         let freq = choice("frequency") == 0 ? entries["freq"] ?? "" : ""

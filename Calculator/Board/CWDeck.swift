@@ -28,7 +28,7 @@ struct CWDeck: View {
     private func cap(_ key: CWKey,at row: Int,height h: CGFloat) -> some View {
         let label = key.label(shifted)
         let nav = key.action.isNavigation
-        let accent = key.action == .shift && shifted || key.alt?.action == .insert && (desk.c.inserting || desk.c.overwrite)
+        let accent = key.action == .shift && shifted || key.alt?.action == .insert && desk.inserting
         let repeated = label.action.repeats
         let rich = h >= (nav ? 32 : 35)*u && (!nav || key.action == .page(.catalog))
         let caption = key.alt == nil || shifted ? "" : key.alt!.text

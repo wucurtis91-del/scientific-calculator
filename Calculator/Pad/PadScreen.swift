@@ -56,30 +56,15 @@ struct PadScreen: View {
     }
 }
 
-/// 表单只留输入格，键盘用旁边那一片。键上没有、这个模式又常用的字，在底下排成一排。
+/// 填写页。上面是格子，底下是正在写的那一行，键盘用旁边那一片
 private struct PadForm: View {
     let desk: CalcDesk, wide: CGFloat, high: CGFloat, u: CGFloat
     var body: some View {
-        let words = desk.panel.solverPause == nil ? desk.padExtras : []
-        // 一颗至少留 45 到 50 点宽，手指点得准就行，能摆成一行就不占两行。摆不下的几行分匀，不留只剩一个的尾巴
-        let most = max(1,Int(wide/(words.allSatisfy { $0.count < 3 } ? 45 : 50)))
-        let rows = (words.count+most-1)/most, per = rows == 0 ? 1 : (words.count+rows-1)/rows, tall = CGFloat(rows)*42*u
+        let line = 64*u
         VStack(spacing:0) {
-            SciInput(desk:desk,wide:wide,high:high-tall,key:0,u:u,flat:false,bare:true)
-            VStack(spacing:0) {
-                ForEach(0..<rows,id:\.self) { i in
-                    HStack(spacing:0) {
-                        ForEach(words[(i*per)..<min(words.count,(i+1)*per)],id:\.self) { key($0,min(wide/CGFloat(per),84*u)) }
-                        Spacer(minLength:0)
-                    }.frame(height:42*u)
-                }
-            }.frame(width:wide,height:tall)
+            SciInput(desk:desk,wide:wide,high:high-line,u:u)
+            SciLine(desk:desk,wide:wide,high:line,u:u)
+                .overlay(alignment:.top) { Rectangle().fill(Ink.hair.opacity(0.5)).frame(width:wide-24*u,height:1) }
         }
-    }
-    private func key(_ word: String,_ w: CGFloat) -> some View {
-        Button { CalcClicks.label(word); desk.padType(word) } label: {
-            Text(desk.tr(word)).font(Ink.font(min(15*u,w*(word.count > 2 ? 0.29 : 0.36)),nil,.medium)).foregroundStyle(Ink.pen)
-                .lineLimit(1).minimumScaleFactor(0.65).padding(.horizontal,3*u)
-        }.buttonStyle(CalcCap(key:.add,u:u)).firstClick().frame(width:w,height:42*u)
     }
 }

@@ -11,8 +11,8 @@ struct SciEnvironment: Sendable {
     var angle = CalcAngle.degree
     var memory = CalcMemory()
     var ans: CalcValue?
-    func value(_ s: String) throws -> CalcValue {
-        try Calc.value(Calculator.parse(s,angle:angle), angle:angle, ans:ans, memory:memory)
+    func value(_ s: String, slips: [CalcValue] = []) throws -> CalcValue {
+        try Calc.value(Calculator.parse(s,angle:angle,slips:slips), angle:angle, ans:ans, memory:memory)
     }
     func function(_ s: String, variable: String = "x") throws -> SciFunction {
         try SciFunction(row: Calculator.parse(s,angle:angle), variable:variable, env:self)

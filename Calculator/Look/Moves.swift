@@ -12,7 +12,9 @@ enum Moves {
     #endif
     static let step = Animation.smooth(duration: 0.245 * slow)
     static let key = Animation.spring(duration: 0.245 * slow, bounce: 0.18)
+    static func long(_ d: Double) -> Animation { .smooth(duration: d * 0.82 * slow) }      // 纸长高、键盘让位，走得远的用它：d 秒停稳
     static func fade(_ d: Double) -> Animation { .timingCurve(0.2, 0.7, 0.2, 1, duration: d * slow) }
+    static func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s * slow)) }
 }
 extension Animation { func after(_ s: Double) -> Animation { s == 0 ? self : delay(s * Moves.slow) } }
 extension AnyTransition {

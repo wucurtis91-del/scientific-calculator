@@ -5,7 +5,7 @@ import SwiftUI
     var layout: CWLayout { .init(options:prefs) }
     var currentOptions: [CWOption] {
         let all = fieldOptions(panel.options(panel.page,calc:c,prefs:prefs))
-        guard undo == nil, !c.canUndo else { return all }                // 没有可撤的，那一行就灰着
+        guard panel.filling ? !canUndoWriting : undo == nil && !c.canUndo else { return all }                // 没有可撤的，那一行就灰着
         return all.map { $0.action == .undo ? .init($0.name,.undo,$0.detail,disabled:true) : $0 }
     }
     var currentIndex: Int {
@@ -54,12 +54,8 @@ import SwiftUI
         }
         if key == .up || key == .down {
             let up = key == .up
-            if c.now == nil && browse == nil, let target = c.line.vertical(up:up) {
-                let ink = CalcInk(c.line.row,24)
-                let x = ink.stops.first { $0.spot == c.line.spot }?.at.x ?? 0
-                let points = ink.stops.filter { $0.spot.path == target }
-                if let best = points.min(by:{ abs($0.at.x-x) < abs($1.at.x-x) }) { c.place(best.spot) }
-            } else if !c.past.isEmpty {
+            if c.now == nil && browse == nil, let spot = verticalSpot(c.line,up:up) { c.place(spot) }
+            else if !c.past.isEmpty {
                 let next = (browse ?? c.past.count) + (up ? -1 : 1)
                 browse = next >= c.past.count ? nil : max(0,next)
             }
@@ -71,6 +67,12 @@ import SwiftUI
             return true
         }
         return false
+    }
+    /// 分子到分母、根指数到被开方数：往上往下走到最近的那一处
+    func verticalSpot(_ line: CalcLine, up: Bool) -> CalcSpot? {
+        guard let target = line.vertical(up:up) else { return nil }
+        let stops = CalcInk(line.row,24).stops, x = stops.first { $0.spot == line.spot }?.at.x ?? 0
+        return stops.filter { $0.spot.path == target }.min { abs($0.at.x-x) < abs($1.at.x-x) }?.spot
     }
     func openOptions(_ page: SciPage) {
         if page == .keys { go(.keys); return }
@@ -102,7 +104,7 @@ import SwiftUI
         guard allowsMenuKeys else { return }
         switch key {
         case "AC":
-            if panel.stack.contains(where:{ if case .form = $0 { true } else { false } }) {
+            if panel.filling {
                 while !panel.stack.isEmpty && !panel.isForm && panel.page != .result { back() }
             } else { go(.keys) }
             menuKeys = false
@@ -112,7 +114,7 @@ import SwiftUI
         }
     }
     @discardableResult func shortcut(_ raw: String) -> Bool {
-        if panel.page == .memory, editing == nil {
+        if panel.page == .memory, editing == nil, !panel.filling {
             guard currentOptions.indices.contains(currentIndex) else { return false }
             let name = currentOptions[currentIndex].name, key = CWLayout.normalized(raw)
             guard (key.count == 1 && Int(key) != nil) || [".","−","-"].contains(key) else { return false }
@@ -171,7 +173,7 @@ import SwiftUI
     func perform(_ action: CWAction) {
         if sleeping && action != .power { return }
         if action != .shift { panel.shift = false }
-        if inField(action) { return }
+        if inField(action) || inForm(action) { return }
         switch action {
         case .key(let k):
             if panel.page != .keys { go(.keys) }
@@ -212,7 +214,8 @@ import SwiftUI
                 panel.form.choose(0,0)
                 panel.form.focus(0)
                 panel.form.edit("AC")
-                panel.form.edit(raw + (action == .imaginary ? "i" : "∠"))
+                panel.form.insert(raw + (action == .imaginary ? "i" : "∠"))
+                pen = writing
                 if !c.line.empty && c.now == nil { c.press(.clear) }
             } catch { c.explain(error) }
         case .equality:
@@ -293,7 +296,7 @@ import SwiftUI
         case .layout(let isII): menuKeys = false; prefs.second = isII; go(.keys)
         case .setting(let flag,let value):
             prefs[keyPath:flag.path] = value
-            if flag == .polar, panel.stack.contains(where:{ if case .form = $0 { true } else { false } }) { panel.form.setPolar(value) }   // 底下那张表也跟着改
+            if flag == .polar, panel.filling { panel.form.setPolar(value) }      // 底下开着的那张表也跟着改
             back()
         default: break
         }
@@ -305,7 +308,7 @@ import SwiftUI
         case "AC": factor = ""
         case "EXE":
             guard let f = Int64(factor), f > 1 else { panel.error = "填大于 1 的公因数。"; return }
-            c.acknowledge()                                              // 上回填错的那句已经看过了，留着会把这回也拦下
+            c.acknowledge()                                              // 上回那句已经看过了，留着会把这回也拦下
             if c.now == nil { c.press(.equals) }
             if c.say == nil { c.simplify(by:f) }
             if let issue = c.say { c.acknowledge(); panel.error = issue; return }
@@ -315,7 +318,7 @@ import SwiftUI
     }
     func store(_ value: CalcValue, in name: String) {
         if calculation != nil { stop() }                                 // 后台算完会整个换掉，先停下，存的数才留得住
-        c.memory.values[name] = value
+        c.memory.store(value,in:name)
         stored = name + " = " + prefs.registerText(name,in:c.memory)
         panel.error = nil; tapped()
     }

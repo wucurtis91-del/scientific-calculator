@@ -1,7 +1,8 @@
 import SwiftUI
 
+/// 菜单和结果，盖住键盘那一整片。填写页在 PhoneRoot 里，跟键盘摆在一起
 struct SciSurface: View {
-    let desk: CalcDesk, wide: CGFloat, high: CGFloat, key: CGFloat, u: CGFloat, flat: Bool
+    let desk: CalcDesk, wide: CGFloat, high: CGFloat, u: CGFloat, flat: Bool
     @Environment(\.accessibilityReduceMotion) private var still
     private var panel: SciPanel { desk.panel }
     private var columns: Int { flat ? 5 : 3 }
@@ -14,8 +15,7 @@ struct SciSurface: View {
     var body: some View {
         Group {
             switch panel.page {
-            case .keys: EmptyView()
-            case .form: SciInput(desk:desk,wide:wide,high:high,key:key,u:u,flat:flat)
+            case .keys,.form: EmptyView()
             case .result: SciOutput(desk:desk,wide:wide,high:high,u:u)
             case .cw(.factor): CWFactor(desk:desk,wide:wide,high:high,u:u)
             default: menu
@@ -167,6 +167,8 @@ struct CWGrid: View {
 struct CWList: View {
     let desk: CalcDesk, wide: CGFloat, high: CGFloat, u: CGFloat
     private var page: SciPage { desk.panel.page }
+    /// 变量表里能存数。给填写页挑变量的时候只管插进去，从一份结果上点开的还能存
+    private var stores: Bool { page == .memory && desk.editing == nil && (!desk.panel.filling || desk.panel.showing) }
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
         let items = desk.currentOptions, focus = desk.currentIndex
@@ -193,14 +195,14 @@ struct CWList: View {
     /// 存好了、出错了，钉在最上面。跟着列表滚的话，在底下按「存入」就看不见
     @ViewBuilder private var notice: some View {
         if let text = desk.panel.error ?? (desk.stored.isEmpty ? nil : desk.stored) {
-            Text(desk.tr(text)).font(Ink.font(13*u,nil,.medium)).foregroundStyle(desk.panel.error == nil ? Ink.grey : Ink.red)
+            Text(desk.tr(text)).font(Ink.font(13*u,nil,.medium)).foregroundStyle(desk.panel.error == nil ? Ink.pen : Ink.red)
                 .padding(.horizontal,15*u).padding(.vertical,8*u).frame(maxWidth:.infinity,alignment:.leading).background(Ink.sheet)
         }
     }
     @ViewBuilder private var legend: some View {
         switch page {
         case .cw(.confirm(let what)): detail(desk.tr(what.detail))
-        case .memory: detail(desk.tr(desk.editing == nil ? "选中变量可赋值、调用或编辑。" : "插入变量"))
+        case .memory: detail(desk.tr(stores ? "选中变量可赋值、调用或编辑。" : "插入变量"))
         case .format: if desk.c.now == nil { detail(desk.tr("先按等号得到结果，再选格式。")) }
         case .display: detail(desk.tr("用 1 ÷ 700 预览。选择后用于以后的普通计算。"))
         default: EmptyView()
@@ -234,7 +236,7 @@ struct CWList: View {
             }.firstClick().disabled(item.disabled).opacity(item.disabled ? 0.45 : 1)
                 .accessibilityLabel(page == .memory ? desk.tr("变量")+" "+name : name)
                 .accessibilityValue(desk.tr(item.detail)).accessibilityAddTraits(item.selected ? .isSelected : [])
-            if page == .memory && desk.editing == nil {
+            if stores {
                 Button { CalcClicks.key(.shift); desk.currentIndex = i; desk.register(item.name) } label: {
                     Text(desk.tr("存入")).font(Ink.font(13*u,nil,.semibold)).foregroundStyle(Ink.pen)
                         .frame(width:54*u,height:44*u).contentShape(.rect)

@@ -43,9 +43,13 @@ struct SciStrip: View {
                 Spacer(minLength:0)
                 if desk.panel.isForm {
                     if desk.panel.canGoEarlier { icon("clock.arrow.circlepath","查看计算历史") { desk.stepReplay(-1) } }
-                    if desk.fieldSupported { icon("keyboard","按键输入") { desk.editExpression() } }
-                    let restore = desk.panel.form.canRestore
-                    button(restore ? "还原" : "示例",restore ? "还原输入" : "填入示例",width:40) { desk.keyboardKey("示例") }
+                    if desk.busy {
+                        ProgressView().controlSize(.small)
+                        button("取消","取消",width:48,on:true) { desk.stop() }
+                    } else {
+                        let restore = desk.panel.form.canRestore
+                        button(restore ? "还原" : "示例",restore ? "还原输入" : "填入示例",width:40) { desk.toggleExample() }
+                    }
                 }
                 if numbers && desk.allowsMenuKeys {
                     button("123","编号键盘",width:43,on:desk.menuKeys) { desk.menuKeys.toggle(); desk.tapped() }

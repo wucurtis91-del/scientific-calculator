@@ -13,9 +13,10 @@ enum CalcKey: Hashable, Sendable {
     case factorial, percent, nPr, nCr, comma, variable(String), e, reciprocal, cube, scientific
     case back, clear, left, right, up, down, flip, angle, equals
     case cw(CWMark)
+    case word(String)                                                    // 专项里的记号：i、∠、MatA、[Σx]。普通计算那一页用不上
     /// 答案亮着的时候按它：从刚才的结果接着算，还是写新的一行，还是不往式子里添东西
-    fileprivate var joins: Bool { switch self { case .cw(let mark): mark != .random; case .add, .sub, .mul, .div, .frac, .square, .power, .factorial, .percent, .nPr, .nCr, .reciprocal, .cube, .scientific: true; default: false } }
-    fileprivate var writes: Bool { switch self { case .back, .clear, .left, .right, .up, .down, .flip, .angle, .equals: false; default: true } }
+    var joins: Bool { switch self { case .cw(let mark): mark != .random; case .add, .sub, .mul, .div, .frac, .square, .power, .factorial, .percent, .nPr, .nCr, .reciprocal, .cube, .scientific: true; default: false } }
+    var writes: Bool { switch self { case .back, .clear, .left, .right, .up, .down, .flip, .angle, .equals: false; default: true } }
 }
 enum CalcCall: String, Hashable, Sendable, CaseIterable { case sin, cos, tan, asin, acos, atan, log, ln, ten, exp
     case abs, cbrt, sinh, cosh, tanh, asinh, acosh, atanh, fx = "f", gx = "g"
@@ -82,6 +83,8 @@ struct CalcMemory: Sendable {
         }
     }
     private(set) var complexValues: [String:CalcComplex] = [:]
+    /// 每个变量亲手存过几回。换单位重算的时候，后来又存过的不能盖掉，哪怕存的是同一个数
+    private(set) var writes: [String:Int] = [:]
     fileprivate(set) var answer: CalcComplex?
     var complexAns: CalcComplex? {
         guard let answer, answer.imaginary.d != 0 else { return nil }
@@ -108,8 +111,10 @@ struct CalcMemory: Sendable {
         return value
     }
     // 选中的单个方程根可直接存入变量，不需要先覆盖 Ans。
+    mutating func store(_ value: CalcValue, in name: String) { writes[name,default:0] += 1; values[name] = value }
     mutating func store(_ value: CalcComplex, in name: String) {
         guard Self.names.contains(name) else { return }
+        writes[name,default:0] += 1
         if value.imaginary.d == 0 { values[name] = value.real }
         else {
             values[name] = nil
@@ -134,8 +139,8 @@ struct CalcMemory: Sendable {
 typealias CalcRow = [CalcAtom]
 enum CalcSign: Hashable, Sendable {                                      // minus 是负号，sub 是减号
     case digit(Int), dot, minus, add, sub, mul, div, open, close, pi, e, ans, factorial, percent, nPr, nCr, comma, variable(String)
-    case cw(CWMark)
-    fileprivate var figure: Bool { switch self { case .digit, .dot: true; default: false } }
+    case cw(CWMark), word(String)
+    var figure: Bool { switch self { case .digit, .dot: true; default: false } }
 }
 /// 一行里的一样东西
 indirect enum CalcAtom: Hashable, Sendable {
@@ -157,7 +162,7 @@ indirect enum CalcAtom: Hashable, Sendable {
     }
     var size: Int { slots.reduce(1) { $0 + $1.size } }
     /// 加减乘除，负号也算
-    var op: Bool { if case .sign(.cw(let m)) = self { m.infixMark } else if case .sign(let s) = self { [.minus, .add, .sub, .mul, .div, .nPr, .nCr, .comma].contains(s) } else { false } }
+    var op: Bool { if case .sign(.cw(let m)) = self { m.infixMark } else if case .sign(.word(let w)) = self { CalcTongue.infix.contains(w) } else if case .sign(let s) = self { [.minus, .add, .sub, .mul, .div, .nPr, .nCr, .comma].contains(s) } else { false } }
     func `is`(_ s: CalcSign) -> Bool { self == .sign(s) }
     /// 一下就撤得掉的：一个字、空着的壳、只写了一个数的次方
     fileprivate var small: Bool { if case .up(let r) = self, r.count == 1, r[0].slots.isEmpty { true } else { slots.allSatisfy(\.isEmpty) } }
@@ -174,6 +179,22 @@ extension CalcRow {
         default: break
         }
         return atom.slots.contains { $0.rolls(functions,seen) }
+    } }
+    /// 科学记数法右上角填得了的：一位或两位整数，可以带正负号
+    var exponent: Bool {
+        let rest = dropFirst(first?.is(.minus) == true || first?.is(.sub) == true || first?.is(.add) == true ? 1 : 0)
+        return (1...2).contains(rest.count) && rest.allSatisfy { if case .sign(.digit) = $0 { true } else { false } }
+    }
+    /// 换了角度单位，答案会不会跟着变
+    func turns(_ functions: [CalcCall: CalcRow],_ seen: Set<CalcCall> = []) -> Bool { contains { atom in
+        if case .sign(.cw(.angle)) = atom { return true }
+        switch atom {
+        case .call(let f,_),.template(let f,_):
+            if [.sin,.cos,.tan,.asin,.acos,.atan,.pol,.rec].contains(f) { return true }
+            if !seen.contains(f), functions[f]?.turns(functions,seen.union([f])) == true { return true }
+        default: break
+        }
+        return atom.slots.contains { $0.turns(functions,seen) }
     } }
     /// 里头套了几层
     var deep: Int { map { $0.slots.isEmpty ? 0 : 1 + ($0.slots.map(\.deep).max() ?? 0) }.max() ?? 0 }
@@ -200,7 +221,8 @@ struct CalcLine: Hashable, Sendable {
     private(set) var row: CalcRow = []
     private(set) var spot = CalcSpot()
     static let most = 160, deepest = 7                                   // 一行最多这么多样，最多套这么多层。再按就不动，免得排版排不下、算的时候栈不够
-    init(_ r: CalcRow = []) { row = r; spot.at = r.count }
+    private(set) var limit = CalcLine.most                               // 一整列数据写在一行里，放宽到这么多样。套几层不放宽
+    init(_ r: CalcRow = [], limit: Int = CalcLine.most) { row = r; spot.at = r.count; self.limit = limit }
     var empty: Bool { row.isEmpty }
     /// 光标在的那一格
     var here: CalcRow { Self.get(row, spot.path[...]) }
@@ -217,23 +239,40 @@ struct CalcLine: Hashable, Sendable {
     }
     /// 放一样东西在光标这儿。into：光标跟着进它的第几格
     mutating func put(_ a: CalcAtom, into: Int? = nil) {
-        guard row.size + a.size <= Self.most, spot.path.count + [a].deep <= Self.deepest else { return }
+        guard row.size + a.size <= limit, spot.path.count + [a].deep <= Self.deepest else { return }
         let at = spot.at; edit { $0.insert(a, at: at) }
         if let into { enter(at, into, a.slots[into].count) } else { spot.at += 1 }
+    }
+    /// 一整段放在光标这儿，光标停在它后面。放不下就一样也不放
+    mutating func put(_ r: CalcRow) -> Bool {
+        guard row.size + r.size <= limit, spot.path.count + r.deep <= Self.deepest else { return false }
+        let at = spot.at; edit { $0.insert(contentsOf: r, at: at) }; spot.at += r.count; return true
     }
     private mutating func enter(_ i: Int, _ slot: Int, _ at: Int) { spot.path.append(.init(i: i, slot: slot)); spot.at = at }
     /// 分数键：光标前面有数，就把它拿上去当分子，光标到分母里。省了乘号的一串（2√3）整个拿：先乘后除是一样的
     mutating func over() {
         let r = here, n = reach(r), at = spot.at
         guard n < at else { put(.frac([], []), into: 0); return }
-        guard spot.path.count + 1 + CalcRow(r[n..<at]).deep <= Self.deepest, row.size < Self.most else { return }
+        guard spot.path.count + 1 + CalcRow(r[n..<at]).deep <= Self.deepest, row.size < limit else { return }
         edit { $0.replaceSubrange(n..<at, with: [.frac(CalcRow(r[n..<at]), [])]) }; enter(n, 1, 0)
     }
     /// 光标前面连着的那一串从哪儿起：碰到加减乘除、没配上的左括号就停
-    private func reach(_ r: CalcRow) -> Int {
-        var i = spot.at, deep = 0
+    private func reach(_ r: CalcRow, _ end: Int? = nil) -> Int {
+        let end = end ?? spot.at; var i = end, deep = 0
         while i > 0 { let a = r[i - 1]; if a.is(.close) { deep += 1 } else if a.is(.open) { if deep == 0 { break }; deep -= 1 } else if a.op, deep == 0 { break }; i -= 1 }
-        return deep == 0 ? i : spot.at
+        return deep == 0 ? i : end
+    }
+    /// 光标前面那个数是复数的辐角。2∠30/3 先算 2∠30，不能把 30 单独拿去当分子
+    var turned: Bool {
+        let r = here; var end = spot.at
+        while true {
+            var i = reach(r, end); guard i < end else { return false }
+            while i > 0, r[i - 1].is(.minus) || r[i - 1].is(.sub) || r[i - 1].is(.add) { i -= 1 }            // 2∠−30/3 的正负号也是辐角的
+            guard i > 0 else { return false }
+            if r[i - 1].is(.word("∠")) { return true }
+            guard r[i - 1].is(.div) else { return false }                               // 2∠30/2/5 从左往右除
+            end = i - 1
+        }
     }
     /// 这一格里光标前面还有没配上的左括号
     var opened: Bool { Self.opened(here, spot.at) }
@@ -246,6 +285,18 @@ struct CalcLine: Hashable, Sendable {
             spot.path.removeSubrange(n...); spot.at = i + 1; if called { return }; break
         } }
         put(.sign(.close))
+    }
+    /// 光标那里刚添了几样，原来那一行里的 s 现在在哪
+    func shifted(_ s: CalcSpot, since old: CalcLine) -> CalcSpot {
+        var s = s
+        for n in 0...min(s.path.count, spot.path.count, old.spot.path.count) where s.path.prefix(n) == spot.path.prefix(n) && s.path.prefix(n) == old.spot.path.prefix(n) {
+            let more = Self.get(row, s.path.prefix(n)).count - Self.get(old.row, s.path.prefix(n)).count
+            guard more > 0 else { continue }
+            let from = n < spot.path.count ? spot.path[n].i : spot.at - more
+            if n < s.path.count { if s.path[n].i >= from { s.path[n] = .init(i: s.path[n].i + more, slot: s.path[n].slot) } } else if s.at >= from { s.at += more }
+            break
+        }
+        return s
     }
     /// 走到这一层外面，停在它后面
     mutating func leave() { if let s = spot.path.popLast() { spot.at = s.i + 1 } }
@@ -303,7 +354,7 @@ struct CalcLine: Hashable, Sendable {
             var start = end
             while start > 0, case .sign(let sign) = r[start-1], sign.figure { start -= 1 }
             if start < end, r[start..<end].contains(.sign(.dot)),
-               spot.path.count < Self.deepest, row.size < Self.most {
+               spot.path.count < Self.deepest, row.size < limit {
                 edit { $0.replaceSubrange(start..<end,with:[.template(f,[Array(r[start..<end]),[]])]) }
                 enter(start,1,0); return
             }
@@ -348,7 +399,7 @@ struct CalcLine: Hashable, Sendable {
         case .power: item = .up(body)
         default: return false
         }
-        guard row.size+1 <= Self.most, spot.path.count + [item].deep <= Self.deepest else { return false }
+        guard row.size+1 <= limit, spot.path.count + [item].deep <= Self.deepest else { return false }
         edit { $0.replaceSubrange(start..<end,with:[item]) }
         if let slot { enter(start,slot,0) } else { spot.at += 1 }
         return true
@@ -396,7 +447,7 @@ struct Calculator: Sendable {
     var canUndo: Bool { previous != nil && now == nil }
     mutating func undo() {
         guard canUndo, let p = previous else { return }
-        previous = line; line = p; word = ""; soft = []; say = nil; full = false; inserting = false
+        previous = line; line = p; word = ""; lead = ""; soft = []; say = nil; full = false; inserting = false
     }
     mutating func setVerification(_ enabled: Bool) {
         guard verify != enabled else { return }
@@ -404,31 +455,37 @@ struct Calculator: Sendable {
         clearWorkspace()
     }
     mutating func clearWorkspace() {
-        line = CalcLine(); word = ""; soft = []; odd = ""; say = nil; full = false
+        line = CalcLine(); word = ""; lead = ""; bracket = nil; soft = []; odd = ""; say = nil; full = false
         following = nil; now = nil; previous = nil; past = []; inserting = false
     }
     mutating func acknowledge() { say = nil }
-    /// 光标在 log(2,8) 这种要填几项的括号里，逗号是分隔
-    var listing: Bool {
-        guard now == nil else { return false }
-        var c = self
-        c.finish(); c.out()                                              // 跟敲逗号的时候一样：写完了的先出来，再看停在谁的括号里
-        guard let s = c.line.spot.path.last, case .call(let f,_) = CalcLine.get(c.line.row,c.line.spot.path.dropLast())[s.i] else { return false }
-        return f == .log || (f.numericArguments ?? 0) > 1 || f.analysisFields != nil
-    }
     mutating func fieldRow() throws -> CalcRow {
-        odd = ""; finish()                                               // 没写进去的字已经说过了，不能一直拦着不让存。敲了一半的 si 还是要拦
-        if let a = odd.first { throw CalcWoe(say:"不认识「\(a)」。") }
+        if !holding { odd = "" }                                         // 没写进去的字敲的时候已经说过了，不能一直拦着不让存
+        finish(); if let left = bracket { bracket = nil; stray(left) }
+        if !holding, let a = odd.first { throw CalcWoe(say:"不认识「\(a)」。") }
         if full { throw CalcWoe(say:"算式太长或嵌套太多。") }
         return line.row
     }
+    /// 敲了一半的字收好
+    mutating func collect() { _ = try? fieldRow() }
+    /// 换成另一行来写，撤不回上一行去
+    mutating func rewrite(_ row: CalcRow, limit: Int) {
+        clearWorkspace(); line = CalcLine(row, limit: max(limit, row.size))
+    }
+    /// 现成的一段放在光标这儿，算一步
+    mutating func insert(_ row: CalcRow) {
+        finish(); soft = []; lead = ""; say = nil; following = nil
+        let was = line
+        if line.put(row) { previous = was } else { say = Self.brim }
+    }
+    private static let brim = "这一行写满了，先算这一段。"
     mutating func explain(_ error: Error) {
         if let f = error as? CalcFault {
             say = f.say; line.move(f.spot)
         } else { say = (error as? CalcWoe)?.say ?? "请检查输入。" }
     }
     mutating func boundary(after: Bool) {
-        following = nil; word = ""; soft = []; say = nil; lift()
+        following = nil; word = ""; lead = ""; soft = []; say = nil; lift()
         line.boundary(after:after)
     }
     mutating func simplify(by factor: Int64? = nil) {
@@ -441,13 +498,23 @@ struct Calculator: Sendable {
     }
     private var base: CalcValue? = nil                                   // 亮着的这个答案是拿哪个 Ans 算的
     private var before: CalcMemory?, landed: String?                     // 按 EXE 之前的变量；亮着的这一行存进了哪个
+    private var slips: [CalcValue] = []
     private var odd = "", full = false, strict = false                   // 计算器里没有的字；这一行写满过；正在粘，x 不当乘号
+    private var lead = ""                                                // 刚敲下的大写字母已经当变量落下了，后面的字跟上来才知道是 Ans、Det
+    var tongue = CalcTongue.plain                                        // 这一行认哪些记号
+    var saved = false                                                    // 读的是存好的文本：小写的 b、d 是进制记号，数位都存成大写
+    var holding = false                                                  // 填写页里只写不算：认不得的字也原样留着，= 不当 EXE。算的时候由那个工具说哪里不对
+    /// 敲了一半、还不成一个记号的字
+    var pending: String { bracket ?? word }
+    private var bracket: String?                                         // 方括号里的统计量、变量，等右括号
     private var soft: [Bool] = []                                        // 敲键盘时自己进去的那几层：遇到加减乘除自己出来，1/2+3 才不会变成 1/(2+3)。真：带着括号进去的，要等右括号
     init(rad: Bool = false) { angle = rad ? .radian : .degree }
     mutating func setAngle(_ unit: CalcAngle) {
         angle = unit
-        // 随机数换单位不重抽。f、g 照按 EXE 那时候的定义看，后来改过的不算
-        guard let shown = now, !shown.row.rolls((before ?? memory).functions) else { return }
+        guard let shown = now else { return }
+        // 随机数换单位不重抽。f、g 照按 EXE 那时候的定义看，后来改过的不算。答案要看单位的，收到上面去，免得顶着新单位亮着旧答案
+        let defined = (before ?? memory).functions
+        guard !shown.row.rolls(defined) else { if shown.row.turns(defined) { retireAnswer() } else { lit = unit }; return }
         guard let start = before else { run(); return }
         // 亮着的这一行已经存过一回数了，重算要从按 EXE 之前的变量算起，不然 A+1→A 会多加一次
         let kept = memory
@@ -457,14 +524,17 @@ struct Calculator: Sendable {
         guard let now else { return }
         ans = now.value
         // 存进去的那个变量，后来没改过才跟着换
-        if let name = landed, kept.values[name] == shown.value { memory.values[name] = now.value }
+        func still(_ name: String) -> Bool { kept.writes[name] == start.writes[name] }
+        if let name = landed, still(name), kept.values[name] == shown.value { memory.values[name] = now.value }
         guard case .coordinate(let old) = shown.extra, case .coordinate(let new) = now.extra else { return }
-        if landed != "x", kept.values["x"] == old.first { memory.values["x"] = new.first }
+        if landed != "x", still("x"), kept.values["x"] == old.first { memory.values["x"] = new.first }
         // 原点没有极角，那时候 y 是空的；y 里后来存过实数或复数就不动
-        if landed != "y", kept.values["y"] == old.second, kept.complexValues["y"] == nil { memory.values["y"] = new.second }
+        if landed != "y", still("y"), kept.values["y"] == old.second, kept.complexValues["y"] == nil { memory.values["y"] = new.second }
     }
-    /// 换单位重算到一半不要了：单位照新的，旧答案收到上面去
-    mutating func abandon(_ unit: CalcAngle) { retireAnswer(); angle = unit }
+    /// 换单位重算到一半，又按了别的键：单位先照新的，旧答案还亮着，接着按 + 照样是接着它算
+    mutating func adopt(_ unit: CalcAngle) { angle = unit }
+    /// 亮着的答案是按哪个单位算的
+    private(set) var lit: CalcAngle?
     /// 撤消以后，Ans 跟亮着的答案对上
     mutating func relight() { if let v = now?.value { ans = v } }
     // 更换答案或清空寄存器后，改角度不能再次执行旧的赋值式。未算完的输入原样保留。
@@ -487,18 +557,19 @@ struct Calculator: Sendable {
     mutating func accept(_ v: CalcValue) {
         following = nil; previous = nil; lift()
         line = CalcLine([.kept(v)])
-        say = nil; word = ""; soft = []; base = ans; before = memory; landed = nil; ans = v
+        say = nil; word = ""; lead = ""; soft = []; base = ans; before = memory; landed = nil; ans = v; lit = angle
         now = Past(row: line.row, value: v)
     }
     /// 表格和求解器用的式子。拒绝读不全的输入，不能把 2x+1 偷偷当成 2+1。
-    static func parse(_ s: String, angle: CalcAngle) throws -> CalcRow {
+    /// slips：算式里 slip 往后那几个字各代表的数
+    static func parse(_ s: String, angle: CalcAngle, slips: [CalcValue] = []) throws -> CalcRow {
         var c = Self()
+        c.slips = slips
         c.setAngle(angle)
         guard s.count <= 400, !s.contains(where: { $0.isNewline || "=＝".contains($0) }) else {
             throw CalcFault(say: "请填一行算式。", spot: .init())
         }
         c.cw = true
-        let s = cellText(s,mixed:"mix($1,$2,$3)").replacingOccurrences(of:"^(−1)",with:"^(−1)"+String(out))      // x⁻¹ 那颗键写的，再平方是平方整个数
         // 专项键区输入的 Ans 是上次结果，不能将大写 A 先读成同名变量。
         c.type(s.replacingOccurrences(of:"Ans",with:"ans",options:.caseInsensitive).replacingOccurrences(of:"d/dx(",with:"diff("))
         c.finish()
@@ -510,19 +581,26 @@ struct Calculator: Sendable {
     private var variables = false
 
     mutating func press(_ k: CalcKey) {
+        if k == .back, let b = bracket { bracket = b.count > 1 ? String(b.dropLast()) : nil; return }
         if k == .back, !word.isEmpty { word.removeLast(); return }       // 键盘上敲了一半的字，先撤它
-        finish(); soft = []
+        bracket = nil
+        finish(); soft = []; lead = ""
         if k == .frac, now != nil { lift(); line = CalcLine() }          // 刚算完点分数，是要写一个新的；键盘上敲 / 才接着上一个答案除
         hit(k)
     }
     /// 光标放到他点的那里
-    mutating func place(_ s: CalcSpot) { following = nil; word = ""; soft = []; say = nil; lift(); line.move(s) }
+    mutating func place(_ s: CalcSpot) {
+        following = nil; say = nil; odd = ""
+        let old = line; finish(); soft = []; lead = ""; lift()
+        line.move(old.row == line.row ? s : line.shifted(s, since: old))
+        if let c = odd.first, !holding { say = "计算器里没有「\(c)」。" }
+    }
     /// 上面那一行点回来：式子拿下来接着改
-    mutating func recall(_ p: Past) { following = nil; previous = nil; word = ""; soft = []; say = nil; lift(); line = CalcLine(p.row) }
+    mutating func recall(_ p: Past) { following = nil; previous = nil; word = ""; lead = ""; soft = []; say = nil; lift(); line = CalcLine(p.row) }
     /// 上面那个答案点下来：当一个数放在光标这儿。前面紧挨着一个数，替他补上乘号，不然 3 和 5 挨着看成 35
     mutating func take(_ v: CalcValue) {
         following = nil; previous = line
-        word = ""; soft = []; say = nil; if now != nil { lift(); line = CalcLine() }
+        word = ""; lead = ""; soft = []; say = nil; if now != nil { lift(); line = CalcLine() }
         if line.spot.at > 0 { let a = line.here[line.spot.at - 1]; if !a.op, !a.is(.open) { line.put(.sign(.mul)) } }; line.put(.kept(v))
     }
     /// 亮着的答案收到上面去，式子还在
@@ -557,10 +635,10 @@ struct Calculator: Sendable {
             }
             if overwrite && k != .close && k != .frac { line.eraseAhead() }
             write(k)
-            if line == was, k != .close || line.row.size == CalcLine.most {
-                say = "这一行写满了，先算这一段。"; full = true
+            if line == was, k != .close || line.row.size == line.limit {
+                say = Self.brim; full = true
             } else if overwrite && line.spot == was.spot && line.row != was.row {
-                line = was; say = "这一行写满了，先算这一段。"; full = true
+                line = was; say = Self.brim; full = true
             }
             return
         }
@@ -575,7 +653,7 @@ struct Calculator: Sendable {
             odd = ""; full = false
             if now != nil { lift(); previous = nil; line = CalcLine() }
             else if line.empty { if !cw { past = [] }; previous = nil }
-            else { line = CalcLine() }
+            else { line = CalcLine(limit:line.limit) }
         case .flip: if let v = now?.value, v.shape != nil, !v.whole { now?.flat.toggle() }
         case .angle: setAngle(rad ? .degree : .radian)               // 亮着的答案跟着换，不然跟左上角对不上
         case .equals:
@@ -613,6 +691,7 @@ struct Calculator: Sendable {
         case .ans: line.put(.sign(.ans))
         case .e: line.put(.sign(.e))
         case .variable(let name): line.put(.sign(.variable(name)))
+        case .word(let name): line.put(.sign(.word(name)))
         case .factorial: line.put(.sign(.factorial))
         case .percent: line.put(.sign(.percent))
         case .nPr: line.put(.sign(.nPr))
@@ -639,6 +718,7 @@ struct Calculator: Sendable {
         }
     }
     private mutating func run() {
+        lit = angle
         do {
             let flat = now?.flat ?? false
             if cw {
@@ -668,14 +748,15 @@ struct Calculator: Sendable {
 // MARK: 敲键盘、粘东西
 
 extension Calculator {
-    private static let names: [(name: String, key: CalcKey?)] = [("arcsin", .call(.asin)), ("arccos", .call(.acos)), ("arctan", .call(.atan)), ("asin", .call(.asin)), ("acos", .call(.acos)), ("atan", .call(.atan)), ("sin", .call(.sin)), ("cos", .call(.cos)), ("tan", .call(.tan)),
+    private var names: [(name: String, key: CalcKey?)] { tongue.names }
+    static let names: [(name: String, key: CalcKey?)] = [("arcsin", .call(.asin)), ("arccos", .call(.acos)), ("arctan", .call(.atan)), ("asin", .call(.asin)), ("acos", .call(.acos)), ("atan", .call(.atan)), ("sin", .call(.sin)), ("cos", .call(.cos)), ("tan", .call(.tan)),
                                                                  ("npr", .nPr), ("ncr", .nCr), ("abs", .call(.abs)), ("cbrt", .call(.cbrt)), ("sinh", .call(.sinh)), ("cosh", .call(.cosh)), ("tanh", .call(.tanh)), ("asinh", .call(.asinh)), ("acosh", .call(.acosh)), ("atanh", .call(.atanh)), ("f", .call(.fx)), ("g", .call(.gx)), ("log", .call(.log)), ("ln", .call(.ln)), ("exp", .call(.exp)), ("sqrt", .root), ("pi", .pi), ("ans", .ans), ("e", nil)]
         + CalcCall.allCases.filter { $0.numericArguments != nil || $0.analysisFields != nil }.map { ($0.rawValue.lowercased(), .call($0)) }
     /// 一串字照一般写法读：1/2+3 是二分之一加三，2^3+1 是八加一，3x4 是三乘四，2E5 是 2×10⁵。计算器里没有的字不写进去，说一声；太长只看前面一截
     mutating func type(_ s: String) {
         odd = ""; var cut = String(s.prefix(400))
         if cw {
-            if scientificKey, cut.contains("E") || cut.contains("e") {
+            if scientificKey, !tongue.digits, cut.contains("E") || cut.contains("e") {
                 // 文本可以带三位以上指数（如 1E−100）。按普通的 10 次幂算，专用键仍限两位。
                 cut = cut.replacingOccurrences(of:#"(?<=[0-9.])[eE]([+−\-]?[0-9]{3,})"#,with:"(10^($1))",options:.regularExpression)
             }
@@ -688,9 +769,11 @@ extension Calculator {
             for (a,b) in [("÷R","⨸"),("->","→"),("<=","≤"),(">=","≥"),("!=","≠"),("Ran#","⚄"),("RanInt#","ranint"),("d/dx(","diff("),("∫(","integral("),("Σ(","sum("),("Π(","prod(")] {
                 cut = cut.replacingOccurrences(of:a,with:b)
             }
-            for token in Self.names.map(\.name).filter({ $0.count > 1 }) {
-                if let start = token.first, "abcdef".contains(start) {
-                    cut = cut.replacingOccurrences(of:token,with:token,options:.caseInsensitive)
+            for token in names.map(\.name).filter({ $0.count > 1 }) {
+                guard let start = token.first, "abcdef".contains(start) else { continue }
+                if tongue.leads(token) { cut = cut.replacingOccurrences(of:token,with:token,options:.caseInsensitive) }
+                else {                                                   // Acos 是 A × cos，跟一个字一个字敲的一样。整个都是大写的 ACOS 才是反余弦
+                    cut = cut.replacingOccurrences(of:String(start)+"(?i:"+token.dropFirst()+")|"+token.uppercased(),with:token,options:.regularExpression)
                 }
             }
         }
@@ -701,7 +784,7 @@ extension Calculator {
     mutating func paste(_ s: String) {
         var bad = "", long = false; let first = s.prefix(4000).split(whereSeparator: \.isNewline).first { !$0.allSatisfy(\.isWhitespace) } ?? ""
         let segments = verify ? [first] : first.split(whereSeparator: { "=＝".contains($0) })
-        for part in segments.map(Self.tidy) where !part.isEmpty {
+        for part in segments.map({ Self.tidy($0) }) where !part.isEmpty {
             var t = self; t.word = ""; t.soft = []; t.full = false; t.strict = true; t.type(part); t.finish(); t.strict = false; t.odd = t.odd.filter { $0 != " " }
             if part.count > 400 || t.full { long = true } else if !t.odd.isEmpty { if bad.isEmpty { bad = t.odd } } else if t.line != line || t.now != now { self = t; return }
         }
@@ -709,55 +792,117 @@ extension Calculator {
         say = long ? "粘进来的太长，这一行放不下。" : list.isEmpty ? "粘进来的里头没有能算的。" : "没粘进来，计算器不认得" + list.prefix(4).map { "「\($0)」" }.joined() + "。"
     }
     /// 别处抄来的写法换成这里认的：1,234 的逗号、句尾的标点去掉；1.6e-19 是乘十的几次方；3 x 4 的 x 是乘号；10⁻⁴ 的小字是次方
-    private static func tidy(_ s: Substring) -> String {
+    /// times：3 x 4 的 x 当乘号。函数里的 x 是变量，不能换
+    static func tidy(_ s: Substring, times: Bool = true, list: Bool = false) -> String {
         var t = s.trimmingCharacters(in: .whitespaces); while let c = t.last, "。．.，,；;、".contains(c) { t.removeLast() }
         func swap(_ r: String, _ to: String) { t = t.replacingOccurrences(of: r, with: to, options: .regularExpression) }
         if t.range(of:#"(?i)\b(log|gcd|lcm|mix|rep|rndfix|ranint#?|dms|pol|rec|root|sum|prod|integral|diff|d/dx)\s*[(（]"#,options:.regularExpression) == nil {
             swap("(?<=[0-9])[,，](?=[0-9]{3}(?![0-9]))", "")
         }
         swap("(?<=[0-9])\u{202F}(?=[0-9]{3})", "")                         // 三位一分隔的那个窄空格
-        t = mixedNumbers(t)
-        swap(Self.cycle, "rep($1,$2)")
-        swap("([0-9]\\.?)[eE]([+\\-−]?[0-9])", "$1E$2"); swap("([0-9.)π²³])\\s*[xX]\\s*(?=[0-9.(√πsctlaeSCTLAE])", "$1*")
+        t = mixed(t, list: list)
+        swap(#"^([−-]?[0-9]+\.[0-9]*)\(([0-9]+)\)(?=\s*(?:[×*]\s*10\s*(?:\^\s*\(?\s*[+\-−]?[0-9]+\s*\)?|[⁺⁻]?[⁰¹²³⁴-⁹]+)\s*)?$)"#, "rep($1,$2)")      // 整段是 0.1(6) 这种循环小数，后面还可以乘十的几次方。0.5(2)×101 是普通的乘法
+        swap("([0-9]\\.?)[eE]([+\\-−]?[0-9])", "$1E$2"); if times { swap("([0-9.)π²³])\\s*[xX]\\s*(?=[0-9.(√πsctlaeSCTLAE])", "$1*") }
         let tiny = Array("⁰¹²³⁴⁵⁶⁷⁸⁹"); var out = "", run = false
-        for c in t { let n = tiny.firstIndex(of: c), sign = c == "⁻" ? "-" : c == "⁺" ? "+" : nil; if n != nil || sign != nil { if !run { out += "^"; run = true }; out += n.map(String.init) ?? sign! } else { if run { out.append(Self.out); run = false }; out.append(c) } }
+        var named = false                                                // [Σx²] 里的小字是名字的一部分
+        for c in t { if c == "[" { named = true }; if c == "]" { named = false }
+            let n = named ? nil : tiny.firstIndex(of: c), sign = named ? nil : c == "⁻" ? "-" : c == "⁺" ? "+" : nil; if n != nil || sign != nil { if !run { out += "^"; run = true }; out += n.map(String.init) ?? sign! } else { if run { out.append(Self.out); run = false }; out.append(c) } }
         return out + (run ? String(Self.out) : "")
     }
-    /// 整段是 0.1(6) 这种循环小数，后面还可以跟着 ×10ⁿ
-    static let cycle = #"^\s*([−-]?[0-9]+\.[0-9]*)\(([0-9]+)\)(?=\s*(?:$|[×*·xX]\s*10\s*[\^⁻⁺⁰¹²³⁴-⁹]))"#
-    /// 带分数 1 2/3，不能连成 12/3。10 000/250 里的空格是三位一分隔，不是带分数；1 234 1/2 两样都有
-    private static func mixedNumbers(_ s: String,_ form: String = "mix($1,$2,$3)") -> String {
-        guard let re = try? NSRegularExpression(pattern:#"(?<![0-9.])(?<![0-9]\s)([0-9]{1,3}(?:\s[0-9]{3})+|[0-9]+)\s+([0-9]{1,2}|[0-9]{3}(?=\s*[/∕⁄]\s*[0-9]{3})|[0-9]{4,})\s*[/∕⁄]\s*([0-9]+)(?![0-9.])"#) else { return s }
-        let old = s as NSString, new = NSMutableString(string:s)
-        for m in re.matches(in:s,range:NSRange(location:0,length:old.length)).reversed() {
-            let whole = old.substring(with:m.range(at:1)), n = old.substring(with:m.range(at:2)), d = old.substring(with:m.range(at:3)), plain = whole.filter { !$0.isWhitespace }
-            if n.count == 3, plain != whole || n.hasPrefix("0") || (Double(n) ?? 0) >= (Double(d) ?? 0) { continue }
-            new.replaceCharacters(in:m.range,with:form.replacingOccurrences(of:"$1",with:plain).replacingOccurrences(of:"$2",with:n).replacingOccurrences(of:"$3",with:d))
+    /// 带分数 1 2/3，不能连成 12/3。10 000/250、1 234 567/100 里的空格是三位一分，不是带分数；1 234 1/2 两样都有。list：一列数，前面空格隔开的是另一项
+    private static func mixed(_ s: String, list: Bool) -> String {
+        let c = Array(s); var out = "", i = 0
+        func digit(_ i: Int) -> Bool { c.indices.contains(i) && c[i].isASCII && c[i].isNumber }
+        func past(_ i: Int,_ yes: (Int) -> Bool) -> Int { var j = i; while c.indices.contains(j), yes(j) { j += 1 }; return j }
+        func gap(_ i: Int) -> Int { past(i) { c[$0].isWhitespace } }
+        while i < c.count {
+            guard digit(i), i == 0 || !digit(i - 1) && c[i - 1] != "." else { out.append(c[i]); i += 1; continue }
+            var parts = [i ..< past(i, digit)]                           // 空格隔开的几截数字
+            while case let next = gap(parts.last!.upperBound), next > parts.last!.upperBound, digit(next) { parts.append(next ..< past(next, digit)) }
+            let n = parts.last!, bar = gap(n.upperBound), from = gap(bar + 1); var end = n.upperBound, d = ""
+            if c.indices.contains(bar), "/∕⁄".contains(c[bar]), digit(from) {
+                end = past(from, digit); d = String(c[from ..< end])
+                while !list, case let next = gap(end), next > end, case let stop = past(next, digit), stop - next == 3 { d += String(c[next ..< stop]); end = stop }
+            }
+            let lead = parts.dropLast(), top = String(c[n])
+            let grouped = n.count == 3 && (lead.count > 1 && !list || d.count < 3 || top.hasPrefix("0") || (Int(top) ?? 0) >= (Int(d) ?? 0))
+            if var k = lead.indices.last, !d.isEmpty, !grouped, !c.indices.contains(end) || c[end] != "." {
+                while !list, k > 0, parts[k].count == 3, parts[k - 1].count <= 3 { k -= 1 }
+                out += String(c[i ..< parts[k].lowerBound]) + "mix(" + parts[k ..< parts.count - 1].map { String(c[$0]) }.joined() + "," + top + "," + d + ")"
+            } else { out += String(c[i ..< end]) }
+            i = end
         }
-        return new as String
+        return out
     }
-    /// 格子里的字交给哪一种读法之前都先过这一道：带分数是一个数，A 后面紧跟 sin( 是 A 乘正弦，不是反正弦
-    static func cellText(_ s: String, mixed form: String = "($1+$2/$3)") -> String {
-        mixedNumbers(s,form).replacingOccurrences(of:#"(?<=[0-9])\s(?=[0-9]{3}(?![0-9]))"#,with:"",options:.regularExpression)
-            .replacingOccurrences(of:#"(?<!Mat)(?<!Vct)A(?=(sin|cos|tan)h?\()"#,with:"(A)",options:.regularExpression)
+    /// 光标停在 log(2,8) 这种要填几项的括号里，逗号是分隔，不是小数点
+    var listing: Bool {
+        guard now == nil else { return false }
+        var c = self; c.finish(); c.out()                                // 跟真的敲逗号一样：写完了的先出来，再看停在谁的括号里
+        let here = c.line.here; var depth = 0
+        for i in (0 ..< c.line.spot.at).reversed() {
+            if here[i].is(.close) { depth += 1 } else if here[i].is(.open) {
+                if depth == 0 { return i > 0 && here[i - 1].word.map(CalcTongue.several.contains) == true }
+                depth -= 1
+            }
+        }
+        guard let s = c.line.spot.path.last, case .call(let f, _) = CalcLine.get(c.line.row, c.line.spot.path.dropLast())[s.i] else { return tongue == .list && c.line.spot.path.isEmpty }
+        return f.templateCount > 1
     }
+    /// 一颗一颗敲的 ->、<=、>=：前一个字已经落下了，跟上来的这个把它换掉
+    private func joined(_ c: Character) -> CWMark? {
+        guard cw, word.isEmpty, lead.isEmpty, now == nil, line.spot.at > 0 else { return nil }
+        let left = line.here[line.spot.at - 1]
+        if c == ">", !verify, !holding { return left.is(.sub) || left.is(.minus) ? .store : nil }
+        guard c == "=", case .sign(.cw(.relation(let r))) = left, let both = r == .less ? CWRelation.atMost : r == .greater ? .atLeast : nil,
+              verify || tongue.relations.contains(both.rawValue) else { return nil }
+        return .relation(both)
+    }
+    /// 表格的地址正写到一半：光标前面是列名或者 $，跟上来的行号还是它的，不能从次方、根号里出来
+    private var addressing: Bool { tongue == .sheet && line.spot.at > 0 && line.here[line.spot.at - 1].word.map { $0 == "$" || CalcTongue.sheet.letters.contains($0) } == true }
+    /// 光标前面的数是一格的行号：A1、$B$2。后面跟上来的 E 是另一列
+    private var rowed: Bool {
+        guard tongue == .sheet else { return false }
+        let here = line.here[..<line.spot.at]; var rest = here; while rest.last?.figure == true { rest.removeLast() }
+        guard rest.count < here.count else { return false }
+        if rest.last?.word == "$" { rest.removeLast() }
+        return rest.last?.word.map(CalcTongue.sheet.letters.contains) == true
+    }
+    /// 算式里直接带着的数。表格求值时，一格的数原样交给另一格，不先写成字再读回来
+    static let slip: Int = 0xE100
     private static let out: Character = "\u{E000}"                       // 小字写完了，从右上角出来
     private mutating func feed(_ c: Character) {
+        if !lead.isEmpty, !(c.isASCII && c.isLetter) || lead.count > 1 && c.isLowercase { unlead() }
+        if let open = bracket {                                          // [Σx²] 整个是一个记号
+            bracket = c == "]" ? nil : open + String(c)
+            if c == "]" { settle(); hit(.word((!tongue.digits ? open : "xyz".contains(open.lowercased().dropFirst()) ? open.lowercased() : open.uppercased()) + "]")) }
+            return
+        }
+        if tongue.brackets, c == "[" { finish(); bracket = "["; return }
+        if let n = c.unicodeScalars.first.map({ Int($0.value) - Self.slip }), slips.indices.contains(n) { finish(); settle(); hit(.open); line.put(.kept(slips[n])); hit(.close); return }
+        if let mark = joined(c) {
+            let over = overwrite; overwrite = false                      // 前一个字落下时已经盖掉过一个，不再多盖
+            line.back(); hit(.cw(mark)); overwrite = over; return
+        }
+        // 2E$1 的 E 是一列，不是乘十的几次方。×10ˣ 那颗键设成 ×10^ 的，前面替他补的乘号也拿掉
+        if tongue == .sheet, c == "$", word.isEmpty, line.here.isEmpty, let s = line.spot.path.last, case .call(let f, _) = CalcLine.get(line.row, line.spot.path.dropLast())[s.i], f == .exponent || f == .ten {
+            line.back(); if soft.count > line.spot.path.count { soft.removeLast() }
+            if f == .ten, line.spot.at > 1, line.here[line.spot.at - 1].is(.mul) { line.back() }
+            hit(.word("E")); hit(.word("$")); return
+        }
+        if tongue.digits, c.isASCII, c.isLetter { digit(c); return }
+        if tongue.digits, word == "b" || word == "d", c.isASCII, c.isNumber { let name = word; word = ""; hit(.word(name)) }      // HEX 里小写的 d10 是十进制的 10
+        // 表格里敲小写的 a1、b$2 也是格子。2e3 还是两千
+        if tongue == .sheet, word.count == 1, Self.columns.contains(word), c == "$" || c.isASCII && c.isNumber,
+           word != "e" || c == "$" || line.spot.at == 0 || !line.here[line.spot.at - 1].figure || rowed {
+            let name = word.uppercased(); word = ""; if !addressing { settle() }; hit(.word(name))
+        }
+        if let k = tongue.glyph(c) { finish(); if k.infix, k != .word("∠") { out() } else if c != "$" || !addressing { settle() }; hit(k); return }      // ∠ 比乘除先算：1/2∠30 的分母是 2∠30
         if cw {
             // 文本里的 E 只带有符号的整数。输完后，平方等后缀作用于整项。
             if !(c.isASCII && c.isNumber), c != ".", soft.last == false, soft.count == line.spot.path.count,
                case .sign(.digit)? = line.here.last, let s = line.spot.path.last,
                case .call(.exponent,_) = CalcLine.get(line.row,line.spot.path.dropLast())[s.i] {
                 line.leave(); soft.removeLast()
-            }
-            // 一颗一颗敲的 ->、<=、>=：前一个字已经落下了，跟上来的这个把它换掉
-            if word.isEmpty, now == nil, line.spot.at > 0 {
-                let left = line.here[line.spot.at-1], over = overwrite
-                overwrite = false; defer { overwrite = over }             // 前一个字落下时已经盖掉一个，换掉它不再多盖一个
-                if c == ">", !verify, left.is(.sub) || left.is(.minus) { line.back(); hit(.cw(.store)); return }
-                if c == "=", verify, left.is(.cw(.relation(.less))) || left.is(.cw(.relation(.greater))) {
-                    line.back(); hit(.cw(.relation(left.is(.cw(.relation(.less))) ? .atMost : .atLeast))); return
-                }
             }
             if verify, let op = CWRelation(rawValue:String(c)) { finish(); out(); hit(.cw(.relation(op))); return }
             let mark: CWMark? = switch c {
@@ -772,14 +917,15 @@ extension Calculator {
             }
             if let mark { finish(); if mark.infixMark { out() }; hit(.cw(mark)); return }
         }
-        if c == "E" && word.isEmpty || word == "e" && (c.isASCII && c.isNumber || variables && "+-−".contains(c)), now == nil, line.spot.at > 0, case .sign(let s) = line.here[line.spot.at - 1], s.figure {      // 1E5，敲的 1e5 也是：数、e、数连着，没有人要的是 1 × e × 5
+        if !tongue.digits, c == "E" && word.isEmpty || word == "e" && (c.isASCII && c.isNumber || variables && "+-−".contains(c)), now == nil, line.spot.at > 0, case .sign(let s) = line.here[line.spot.at - 1], s.figure, !rowed {      // 1E5，敲的 1e5 也是：数、e、数连着，没有人要的是 1 × e × 5
             word = ""; hit(.scientific); mark(); if let n = c.wholeNumberValue { hit(.digit(n)) } else if "-−".contains(c) { hit(.minus) }; return
         }
-        if variables, "ABCDEFxyz".contains(c), Self.names.contains(where: { $0.name == word }),
-           !Self.names.contains(where: { $0.name.hasPrefix(word + c.lowercased()) }) { finish() }
-        if word.isEmpty, (("ABCDEF".contains(c) && variables) || (variables && "xyz".contains(c)) || "𝑥𝑦𝑧𝐸".contains(c)) {
-            let name = ["𝑥": "x", "𝑦": "y", "𝑧": "z", "𝐸": "E"][String(c)] ?? String(c)
-            settle(); hit(.variable(name)); return
+        if variables, "ABCDEFxyz".contains(c), names.contains(where: { $0.name == word }),
+           !names.contains(where: { $0.name.hasPrefix(word + c.lowercased()) }) { finish() }
+        if word.isEmpty, tongue.letters.contains(c) { if !addressing { settle() }; hit(.word(String(c))); follow(c); return }
+        if word.isEmpty, (("ABCDEF".contains(c) && variables) || (variables && !tongue.digits && "xyz".contains(c)) || "𝑥𝑦𝑧".contains(c)) {
+            let name = ["𝑥": "x", "𝑦": "y", "𝑧": "z"][String(c)] ?? String(c)
+            settle(); hit(.variable(name)); follow(c); return
         }
         // 一个字一个字敲 Ans：A 已经先当变量落下了，n、s 跟上来才知道是 Ans
         if word == "n", c == "s" || c == "S", now == nil, line.spot.at > 0, line.here[line.spot.at - 1].is(.variable("A")) {
@@ -789,31 +935,26 @@ extension Calculator {
         if c.isASCII, c.isLetter { letter(Character(c.lowercased())); return }
         finish(); let before = line.spot.at > 0 && now == nil ? line.here[line.spot.at - 1] : nil, bare = now == nil && (before == nil || before!.op || before!.is(.open))      // bare：光标前面没有数
         switch c {
-        case "0"..."9", ".": if case .sign(let s)? = before, s.figure {} else { settle() }; hit(c == "." ? .dot : .digit(c.wholeNumberValue ?? 0))
+        case "0"..."9", ".": if case .sign(let s)? = before, s.figure {} else if !addressing { settle() }; hit(c == "." ? .dot : .digit(c.wholeNumberValue ?? 0))
         case "+": out(); hit(.add)
         case "-", "−", "–", "—": if bare { hit(.minus) } else { out(); hit(.sub) }
         case "*", "×", "·", "⋅", "∙": out(); hit(.mul)
         case "÷", ":": out(); hit(.div)
-        case "/", "∕", "⁄": out(); if bare { hit(.div) } else { hit(.frac); mark() }      // 前面没有数，就照除号写下，算的时候说少了什么
+        case "/", "∕", "⁄": out(); if bare || tongue.digits || line.turned { hit(.div) } else { hit(.frac); mark() }      // 前面没有数，就照除号写下，算的时候说少了什么
         case "^": hit(.power); mark()
         case "!": hit(.factorial)
         case "%": hit(.percent)
-        case ",": out(); if let a = line.spot.path.last, case .call(let f, _) = CalcLine.get(line.row, line.spot.path.dropLast())[a.i], f == .log || f.numericArguments != nil || f.analysisFields != nil { hit(.comma) } else { odd.append(c) }
+        case ",": out(); if let a = line.spot.path.last, case .call(let f, _) = CalcLine.get(line.row, line.spot.path.dropLast())[a.i], f == .log || f.numericArguments != nil || f.analysisFields != nil { hit(.comma) } else if tongue.commas { hit(.comma) } else { stray(",") }
         case "²": hit(.square)
         case "³": hit(.power); if line.here.isEmpty { hit(.digit(3)); line.leave() }
         case "√": settle(); hit(.root); mark()
         case "π": settle(); hit(.pi)
-        case "ᴇ":                                                        // 格子里 ×10ˣ 那颗键写的，跟主屏那颗键一样。2^(3)ᴇ2 的指数到括号为止
-            if before?.is(.close) == true, line.here.first?.is(.open) == true, soft.last == false, soft.count == line.spot.path.count,
-               let s = line.spot.path.last, case .up = CalcLine.get(line.row,line.spot.path.dropLast())[s.i] { line.leave(); soft.removeLast() }
-            hit(.scientific); mark()
-        case "𝑒": settle(); hit(.e)                                        // 格子里 e 那颗键写的，跟 2e3 的 e 分得开
         case "(": if soft.last == false, soft.count == line.spot.path.count, line.here.isEmpty, let s = line.spot.path.last, wraps(CalcLine.get(line.row, line.spot.path.dropLast())[s.i]) { soft[soft.count - 1] = true } else { settle(call: true); hit(.open) }      // √( 和 sin( 的括号就是它自己那一格
         case ")": out(); if soft.last == true, soft.count == line.spot.path.count, !line.opened { line.leave(); soft.removeLast() } else { hit(.close); soft = Array(soft.prefix(line.spot.path.count)) }
-        case "=", "\r", "\n": hit(.equals); soft = []
+        case "=", "\r", "\n": if holding { stray(String(c)) } else { hit(.equals); soft = [] }
         case Self.out: if soft.last == false, soft.count == line.spot.path.count { line.leave(); soft.removeLast() }
-        case "°", "º": if rad { odd.append("°") }                        // 用角度的时候本来就是度，不用写
-        default: if !c.isWhitespace { odd.append(c) }
+        case "°", "º": if rad { stray("°") }                             // 用角度的时候本来就是度，不用写
+        default: if !c.isWhitespace { stray(String(c)) }
         }
     }
     private func wraps(_ a: CalcAtom) -> Bool { switch a { case .root, .call: true; default: false } }
@@ -827,18 +968,133 @@ extension Calculator {
         }
     }
     private mutating func out() { while soft.last == false, soft.count == line.spot.path.count, !line.here.isEmpty, !line.opened { line.leave(); soft.removeLast() } }
+    /// 认不得的字：普通计算不写进去，只说一声；填写页里原样留着
+    private mutating func stray(_ s: String) {
+        odd += s
+        if holding { for c in s { hit(c == "," ? .comma : .word(String(c))) } }
+    }
+    /// 刚落下的大写字母 A–F，会不会是一个词的开头
+    private mutating func follow(_ c: Character) {
+        let low = c.lowercased()
+        lead = c.isASCII && c.isUppercase ? tongue.leads(lead + low) ? lead + low : tongue.leads(low) ? low : "" : ""
+    }
+    /// 后面的字跟不上来了。正好是一个词就换成它，不然先落下的还是变量，后面的字重新凑
+    private mutating func unlead() {
+        let first = lead, held = word; lead = ""; word = ""
+        if !held.isEmpty, names.contains(where: { $0.name == first + held }) {
+            let over = overwrite; overwrite = false                      // 字母落下时已经盖掉一个字，换成词不再多盖一个
+            for _ in first { line.back() }
+            word = first + held; finish(); overwrite = over
+        } else { for c in held { feed(c) } }
+    }
+    private func begins(_ s: String) -> Bool { names.contains { $0.name.hasPrefix(s) } || tongue == .sheet && Self.columns.contains(s) }
+    private static let columns: Set<String> = ["a", "b", "c", "d", "e"]
     /// 字母要凑成 sin、sqrt、pi 才算数，凑不成的不要。单单一个 x 是乘号
     private mutating func letter(_ c: Character) {
-        if c == "x", word.isEmpty, !strict { out(); hit(.mul); return }
-        if !word.isEmpty, Self.names.contains(where: { $0.name == word }), !Self.names.contains(where: { $0.name.hasPrefix(word + String(c)) }) { finish() }                            // e 后面接不成 exp，它自己就是一个
-        word.append(c); while !word.isEmpty, !Self.names.contains(where: { $0.name.hasPrefix(word) }) { odd.append(word.removeFirst()) }
-        if Self.names.contains(where: { $0.name == word }), !Self.names.contains(where: { $0.name != word && $0.name.hasPrefix(word) }) { finish() }
+        if !lead.isEmpty {
+            let all = lead + word + String(c)
+            if tongue.leads(all) { word.append(c); if !tongue.leads(all, more: true) { unlead() }; return }
+            unlead()
+        }
+        if c == "x", word.isEmpty, !strict, !tongue.digits { out(); hit(.mul); return }
+        if !word.isEmpty, names.contains(where: { $0.name == word }), !begins(word + String(c)) { finish() }                            // e 后面接不成 exp，它自己就是一个
+        word.append(c); while !word.isEmpty, !begins(word) { stray(String(word.removeFirst())) }
+        if names.contains(where: { $0.name == word }), !names.contains(where: { $0.name != word && $0.name.hasPrefix(word) }) { finish() }
+    }
+    /// 进制里的字母：十六进制的 a–f 是数位；and、Ans 的 a，b1010、d26 的 b、d，要看后面跟着什么才知道
+    private mutating func digit(_ c: Character) {
+        if "BCDEF".contains(c), !begins(word + c.lowercased()) || word.isEmpty { finish(); hit(.word(String(c))); return }
+        word.append(Character(c.lowercased()))
+        while !word.isEmpty {
+            let whole = names.contains { $0.name == word }
+            if names.contains(where: { $0.name != word && $0.name.hasPrefix(word) }) { return }
+            if whole {
+                if hexing, word == "b" || word == "d" { if within { hit(.word(word.uppercased())); word = "" }; return }
+                finish(); return
+            }
+            figure(word.removeFirst())
+        }
+    }
+    private mutating func figure(_ c: Character) { if "abcdef".contains(c) { settle(); hit(.word(c.uppercased())) } else { stray(String(c)) } }
+    /// 光标前面紧挨着一个数位
+    private var within: Bool {
+        guard line.spot.at > 0 else { return false }
+        let a = line.here[line.spot.at - 1]; return a.figure || a.word == "h" || a.word.map(tongue.letters.contains) == true
+    }
+    /// 正在写的这个数是不是十六进制：前面带 h，或者整页选的是 HEX
+    private var hexing: Bool {
+        var at = line.spot.at; let r = line.here
+        while at > 0, r[at - 1].figure || r[at - 1].word.map(tongue.letters.contains) == true { at -= 1 }
+        if at > 0, let w = r[at - 1].word, w.count == 1, "hdbo".contains(w) { return w == "h" }
+        return tongue == .base(hex: true)
     }
     private mutating func finish() {
+        if !lead.isEmpty { unlead() }
+        if tongue.digits, word == "a" || !saved && hexing && !within && (word == "b" || word == "d") { let c = word.removeFirst(); figure(c); return }
         if word == "ex", !strict { word = "e"; finish(); hit(variables ? .variable("x") : .mul); return }
-        let f = Self.names.first { $0.name == word }; if f == nil { odd += word }; word = ""; guard let f else { return }
+        let f = names.first { $0.name == word }; if f == nil { let left = word; word = ""; stray(left) }; word = ""; guard let f else { return }
         if case .call? = f.key { settle(call: true) } else { settle() }
-        if let k = f.key { if k == .nPr || k == .nCr { out() }; hit(k); if k != .pi, k != .ans, k != .nPr, k != .nCr { mark() } } else { say = nil; if now != nil { lift(); line = CalcLine() }; line.put(.sign(.e)) }
+        if let k = f.key { if k.infix { out() }; hit(k); if case .word = k {} else if k != .pi, k != .ans, k != .nPr, k != .nCr { mark() } } else { say = nil; if now != nil { lift(); line = CalcLine() }; line.put(.sign(.e)) }
+    }
+}
+
+// MARK: 专项里的记号
+
+extension CalcKey {
+    /// 夹在两个数中间的：敲到它，前面自己进去的那几层先出来
+    var infix: Bool { switch self { case .nPr, .nCr: true; case .word(let w): CalcTongue.infix.contains(w); case .cw(let m): m.infixMark; default: false } }
+}
+extension CalcAtom {
+    /// 数字、小数点
+    var figure: Bool { if case .sign(let s) = self { s.figure } else { false } }
+    /// 专项里的记号，如 MatA
+    var word: String? { if case .sign(.word(let w)) = self { w } else { nil } }
+}
+/// 一行里认哪些记号。普通计算和多数格子是 plain，复数、进制、矩阵、统计量、电子表格在它上面各添几个
+enum CalcTongue: Hashable, Sendable {
+    case plain, list, equation, complex(check: Bool), base(hex: Bool), matrix, vector, statistic, sheet
+    static let infix: Set<String> = ["and", "or", "xor", "xnor", "∠", "·"]
+    /// 数位只有 0–9、A–F 的整数，没有分数、根号
+    var digits: Bool { if case .base = self { true } else { false } }
+    var brackets: Bool { digits || self == .statistic }
+    /// 哪些大写字母是记号，不是寄存器：十六进制的数位，表格的列
+    var letters: String { switch self { case .base: "ABCDEF"; case .sheet: "ABCDE"; default: "" } }
+    /// 括号里要填几项的词
+    static let several: Set<String> = ["Angle", "dot", "cross", "Sum"]
+    var commas: Bool { switch self { case .plain, .equation, .base: false; default: true } }
+    var relations: String { switch self { case .equation, .sheet: "="; case .complex(true): "=≠<≤>≥"; default: "" } }
+    private var words: [String] {
+        switch self {
+        case .plain, .list, .equation: []
+        case .complex: ["i", "conj", "arg", "Re", "Im"]
+        case .base: ["and", "or", "xor", "xnor", "not", "neg", "d", "h", "b", "o"]
+        case .matrix: ["MatAns", "MatA", "MatB", "MatC", "MatD", "Det", "Trn", "Identity", "Ref", "Rref"]
+        case .vector: ["VctAns", "VctA", "VctB", "VctC", "VctD", "UnitV", "Angle", "dot", "cross"]
+        case .statistic: ["t", "P", "Q", "R"]
+        case .sheet: ["Sum", "Mean", "Min", "Max"]
+        }
+    }
+    private static let lexicon: [Self: [(name: String, key: CalcKey?)]] = Dictionary(uniqueKeysWithValues:
+        [.complex(check: true), .complex(check: false), .base(hex: true), .base(hex: false), .matrix, .vector, .statistic, .sheet].map { tongue in
+            (tongue, tongue.words.map { ($0.lowercased(), .word($0)) } + (tongue.digits ? [("ans", .ans)] + ["x", "y", "z"].map { ($0, .variable($0)) } : Calculator.names))
+        })
+    var names: [(name: String, key: CalcKey?)] { Self.lexicon[self] ?? Calculator.names }
+    /// Ans、Det、Cos 这些词以 A–F 开头，头一个字母敲下去先当了变量。Asin 不算：照旧是 A × sin
+    private static let leading: [Self: [String]] = Dictionary(uniqueKeysWithValues: ([.plain] + Array(lexicon.keys)).map { tongue in
+        let all = tongue.names.map(\.name), set = Set(all)
+        return (tongue, all.filter { $0.count > 1 && "abcdef".contains($0.first!) && !"xyz".contains($0.dropFirst().first!) && !set.contains(String($0.dropFirst())) })
+    })
+    func leads(_ s: String, more: Bool = false) -> Bool { (Self.leading[self] ?? Self.leading[.plain]!).contains { $0.hasPrefix(s) && (!more || $0 != s) } }
+    /// 后面跟着括号的词，整个是一个因子
+    static let callers: Set<String> = ["conj", "arg", "Re", "Im", "not", "neg", "Det", "Trn", "Identity", "Ref", "Rref", "UnitV", "Angle", "dot", "cross", "Sum", "Mean", "Min", "Max", "P", "Q", "R"]
+    /// 单单一个字符就是一个记号的
+    func glyph(_ c: Character) -> CalcKey? {
+        if let r = CWRelation(rawValue: String(c)), relations.contains(c) { return .cw(.relation(r)) }
+        switch (self, c) {
+        case (.complex, "∠"), (.vector, "·"), (.sheet, "$"), (.sheet, ":"): return .word(String(c))
+        case (.vector, "•"), (.vector, "⋅"): return .word("·")
+        default: return nil
+        }
     }
 }
 
@@ -1001,11 +1257,7 @@ enum Calc {
             case .root(let a): let x = try inside(a, 0, "根号里还空着。"); i += 1; return try at(me) { try x.root() }
             case .nroot(let k, let a): let n = try inside(k, 0, "几次根还没写。"), x = try inside(a, 1, "根号里还空着。"); i += 1; return try at(me) { try x.root(n) }
             case .call(.exponent,let a):
-                let signed = a.first?.is(.minus) == true || a.first?.is(.sub) == true || a.first?.is(.add) == true
-                let rest = a.dropFirst(signed ? 1 : 0)
-                guard (1...2).contains(rest.count), rest.allSatisfy({ if case .sign(.digit) = $0 { true } else { false } }) else {
-                    throw fault("科学记数法的指数填一位或两位整数。",i)
-                }
+                guard a.exponent else { throw fault(CalcCall.power,i) }
                 let n = try inside(a,0,"还没填指数。")
                 i += 1
                 return try at(me) { try CalcValue(.ten).to(n) }
@@ -1120,7 +1372,7 @@ enum Calc {
         }
     }
 }
-extension CalcCall { var name: String { switch self { case .asin: "sin⁻¹"; case .acos: "cos⁻¹"; case .atan: "tan⁻¹"; case .ten: "10ˣ"; case .exp: "eˣ"; default: rawValue } } }
+extension CalcCall { static let power = "科学记数法的指数填一位或两位整数。"; var name: String { switch self { case .asin: "sin⁻¹"; case .acos: "cos⁻¹"; case .atan: "tan⁻¹"; case .ten: "10ˣ"; case .exp: "eˣ"; default: rawValue } } }
 
 // MARK: 数
 
@@ -1665,6 +1917,11 @@ extension CalcValue {
     }
     /// 小数写成一行字
     var plain: String { let (s, p) = decimal; return p.map { "\(s)×10^\($0 < 0 ? "−" : "")\(abs($0))" } ?? s }
+    /// 存进格子的字：精确的写精确值，别的写小数，大的小的用 E。末尾不带「.0」，也不留小写的 e，免得看成自然常数
+    var written: String {
+        if let exactly { return exactly }
+        let t = String(d); return (t.hasSuffix(".0") ? String(t.dropLast(2)) : t).replacingOccurrences(of:"e+",with:"E").replacingOccurrences(of:"e",with:"E")
+    }
     /// 精确值写成一行字：(1+√5)/2、−3√2/4、5π/6
     var exactly: String? {
         guard let s = shape else { return nil }

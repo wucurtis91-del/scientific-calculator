@@ -29,12 +29,7 @@ enum CalcHardKey: Equatable {
     }
 
     /// 现在这一格里能写等号：验算、解方程、电子表格的公式
-    var writesEquals: Bool {
-        if panel.page == .keys { return c.verify }
-        guard panel.isForm else { return false }
-        let form = panel.form
-        return form.tool == .solver && form.selected == 0 || form.tool == .sheet || form.tool == .complex && form.choice("verify") == 1
-    }
+    var writesEquals: Bool { panel.isForm ? writing.tongue.relations.contains("=") : panel.page == .keys && c.verify }
 
     private func printable(_ s: String) -> Bool { !s.isEmpty && s.unicodeScalars.allSatisfy { $0.value >= 32 && !(0xF700...0xF8FF).contains($0.value) } }
 
@@ -51,13 +46,7 @@ enum CalcHardKey: Equatable {
         case .pageDown: perform(.pageBy(1))
         case .undo: undoKey()
         case .paste(let s): paste(s)
-        case .copy:
-            if let i = browse, c.past.indices.contains(i) {              // 正翻着哪一条，复制的就是哪一条
-                let old = c.past[i]
-                CalcClip.copy(old.rendered(style:panel.preferred,options:prefs,digits:panel.digits),old.value); return true
-            }
-            guard let text = output else { return false }
-            CalcClip.copy(text,c.now?.value)
+        case .copy: return copyOutput()
         case .escape:                                                    // 头一下清这一行，已经空了就不收
             if editing != nil { cancelField() }
             else if browse != nil { browse = nil; tapped() }
@@ -71,20 +60,18 @@ enum CalcHardKey: Equatable {
     /// 方程、统计、矩阵这些要填表的
     private func hearForm(_ k: CalcHardKey) -> Bool {
         switch k {
-        case .enter: run()
+        case .enter: write(.equals)
         case .escape: back()
-        case .delete: keyboardKey("⌫")
-        case .tab(let back): keyboardKey(back ? "上一格" : "下一格")
-        case .left: keyboardKey("◀")
-        case .right: keyboardKey("▶")
-        case .up: if panel.supportsReplay { stepReplay(-1) } else { keyboardKey("上一格") }
-        case .down: if panel.supportsReplay { stepReplay(1) } else { keyboardKey("下一格") }
+        case .delete: write(.back)
+        case .tab(let back): advance(back ? -1 : 1)
+        case .left: write(.left)
+        case .right: write(.right)
+        case .up: write(.up)
+        case .down: write(.down)
+        case .undo: undoWriting()
         case .paste(let s): pasteFields(s)
-        case .text(let s):
-            guard printable(s) else { return false }
-            if gridFull() { return true }
-            stop(); panel.error = nil; stored = ""; panel.form.insert(s)
-        case .copy,.undo,.pageUp,.pageDown: return false
+        case .text(let s): guard printable(s) else { return false }; write(typed:s)
+        case .copy,.pageUp,.pageDown: return false
         }
         return true
     }
@@ -142,5 +129,6 @@ enum CalcHardKey: Equatable {
     private static var last: (text: String,value: CalcValue)?
     private static func keep(_ s: String,_ value: CalcValue?) { last = value.map { (s,$0) } }
     /// 1/59 的循环节有 58 位，照字读不回来。粘的就是刚复制出去的那一串，直接用原来的数
-    static func long(_ s: String) -> CalcValue? { s.count > 30 && last?.text == s ? last?.value : nil }
+    /// 小数点设成逗号时，1,234 也分不出是小数还是三位一分，一样用原来的数
+    static func long(_ s: String) -> CalcValue? { (s.count > 30 || CalcDesk.now.prefs.comma && s.contains(",")) && last?.text == s ? last?.value : nil }
 }

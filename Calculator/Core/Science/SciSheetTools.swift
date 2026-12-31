@@ -2,8 +2,6 @@ import Foundation
 
 /// 常数在确认时固定，公式保留引用。复制时按目标格位移，剪切时沿用原地址。
 struct SciSheetTools: Sendable {
-    static let letterRows = [["A","B","C","D","E","$"],["Sum","Mean","Min","Max",":","="],["F","x","y","z","f","g"]]
-
     enum Selection: Sendable {
         case reference, fill, constant
     }
@@ -13,11 +11,21 @@ struct SciSheetTools: Sendable {
     var clipboard: Clip?
     var selection: Selection?
     var automatic = true, showValues = true
-    var values: [String:CalcValue] = [:]
+    private(set) var values: [String:CalcValue] = [:]
+    private var texts: [String:String] = [:]                             // values 是照哪几格的字算出来的
     var previewError: String?
 
+    mutating func show(_ new: [String:CalcValue], of cells: [String:String]) { values = new; texts = cells; previewError = nil }
+    mutating func hide() { values = [:]; texts = [:] }
+    /// 这一格上次算出来的数。算过以后又改过字的不作数
+    func value(_ id: String, in cells: [String:String]) -> CalcValue? { texts[id] == cells[id] ? values[id] : nil }
+    /// 算过以后一格都没改过
+    func current(_ cells: [String:String]) -> Bool { texts == cells }
+    /// 填的就是一个数：照写的留着、照写的露着，点在哪两位中间，光标就落在哪
+    static func literal(_ s: String) -> Bool { s.range(of: #"^[−-]?([0-9]+\.?[0-9]*|\.[0-9]+)$"#, options: .regularExpression) != nil }
+
     mutating func resetSelection() {
-        clipboard = nil; selection = nil; previewError = nil; values = [:]
+        clipboard = nil; selection = nil; previewError = nil; hide()
     }
 }
 
@@ -33,7 +41,7 @@ extension SciForm {
         guard !text.isEmpty else { throw CalcWoe(say:"请先选择有内容的格子。") }
         var source = text
         if !text.hasPrefix("="), let v = try SciSheet(entries,env).values(only:[cell])[cell] {
-            source = v.exactly ?? String(v.d)
+            source = Self.frozen(text,v)
         }
         sheetTools.selection = nil
         sheetTools.clipboard = .init(source:cell,text:source,cut:cut)
@@ -67,7 +75,7 @@ extension SciForm {
         _ = try SciSheet.remainingBytes(entries)
         guard !text.hasPrefix("=") else { return }
         if let value = try SciSheet(entries,env).evaluateDependencies(only:[cell])[cell] {
-            let frozen = value.exactly ?? String(value.d)
+            let frozen = Self.frozen(text,value)
             if entries[cell] != frozen { entries[cell] = frozen }
             if row == selected { focus(selected) }
         }
@@ -100,14 +108,8 @@ extension SciForm {
         }
         let target = fields[index].id
         if selection == .reference {
-            var draft = self
-            if (entries[cell] ?? "").isEmpty { draft.edit("=") }
-            draft.replace = false
-            let previous = draft.entries[cell]?.prefix(draft.offset).last
-            draft.edit(SciSheet.reference(target,after:previous))
-            _ = try SciSheet.remainingBytes(draft.entries)
-            self = draft
-            sheetTools.selection = nil
+            var p = pen(env.angle)
+            try refer(to:target,with:&p)
             return
         }
         let (x,y) = try SciSheet.address(cell)
@@ -131,7 +133,7 @@ extension SciForm {
         let values = try SciSheet(draft,env).values(only:filled)
         if selection == .constant {
             for key in filled {
-                if let v = values[key] { draft[key] = v.exactly ?? String(v.d) }
+                if let v = values[key] { draft[key] = Self.frozen(draft[key] ?? "",v) }
             }
         }
         entries = draft
@@ -141,6 +143,10 @@ extension SciForm {
 
     mutating func refreshSheet(env: SciEnvironment) throws {
         let values = try SciSheet(entries,env).values()
-        sheetTools.values = values; sheetTools.previewError = nil
+        sheetTools.show(values,of:entries)
     }
+    /// 常数定下来写成什么。填的就是一个数的不改写，12.34 不变成 617/50
+    private static func frozen(_ text: String,_ v: CalcValue) -> String { SciSheetTools.literal(text) ? text : v.written }
+    /// 表格里「看数值」：这一格露着哪个数。格子、正在写的那一行右头、存进变量，都用这一个
+    func shownValue(_ id: String) -> CalcValue? { tool == .sheet && sheetTools.showValues ? sheetTools.value(id,in:entries) : nil }
 }

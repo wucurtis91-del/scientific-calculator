@@ -119,7 +119,6 @@ struct SciForm: Sendable {
         offset = min(max(0,offset),text.count)
         let editStart = key == "⌫" ? max(0,offset-1) : replace ? nil : offset
         if key != "◀" && key != "▶" { priorEntries = nil }
-        if !key.isEmpty { grid?.full = nil }
         switch key {
         case "◀": offset = max(0,offset-1)
         case "▶": offset = min(text.count,offset+1)
@@ -132,16 +131,27 @@ struct SciForm: Sendable {
             text.insert(contentsOf:add,at:offset); offset += add.count
         }
         replace = false
+        keep(String(text),from:editStart,cleared:key == "AC")
+    }
+    /// 选中那一格的字换成 raw。start：从原来第几个字起改的，空着就是整格重写。逐项的 x 改了，后面核对的两列跟着对齐
+    mutating func write(_ raw: String, caret: Int, from start: Int?, cleared: Bool = false) {
+        guard fields.indices.contains(selected) else { return }
+        replace = false; offset = min(caret,raw.count)
+        guard raw != content(fields[selected]) || cleared else { return }
+        priorEntries = nil
+        keep(raw,from:start,cleared:cleared)
+    }
+    private mutating func keep(_ raw: String, from editStart: Int?, cleared: Bool) {
+        let f = fields[selected], initial = content(f)
         if var data = grid, let previous = data.contents[f.id] {
-            data.contents[f.id] = String(text)
-            if tool == .table, previous != String(text), selected%data.columns.count == 0 {
+            data.contents[f.id] = raw
+            if tool == .table, previous != raw, selected%data.columns.count == 0 {
                 data.clearGuesses(row:selected/data.columns.count)
             }
             grid = data
         } else {
-            let raw = String(text)
             if tool == .table, f.id == "tableX" {
-                if key == "AC" {
+                if cleared {
                     tableEdit = nil
                     entries["verifyF"] = nil; entries["verifyG"] = nil
                 } else if raw != initial {
@@ -151,6 +161,30 @@ struct SciForm: Sendable {
                 }
             }
             entries[f.id] = raw
+        }
+    }
+
+    /// 逐项的 x 旁边两列预计值。x 改了它们跟着挪，撤消的时候一起回去。数据表里只管这一行，没露出来的那一列也在内
+    struct Beside: Hashable, Sendable { fileprivate let values: [String:String?], tucked: [String:String] }
+    private var besides: [String]? {
+        guard tool == .table, fields.indices.contains(selected) else { return nil }
+        if let grid {
+            let w = grid.columns.count
+            return selected%w == 0 && grid.columns[0].id == "tableX" ? (1..<w).map { grid.fields[selected+$0].id } : nil
+        }
+        return fields[selected].id == "tableX" ? ["verifyF","verifyG"] : nil
+    }
+    var beside: Beside? {
+        get {
+            guard let ids = besides else { return nil }
+            let row = grid.map { selected/$0.columns.count } ?? 0
+            return .init(values:Dictionary(uniqueKeysWithValues:ids.map { ($0,grid == nil ? entries[$0] : grid?.contents[$0]) }),tucked:grid?.tucked.mapValues { $0[row] } ?? [:])
+        }
+        set {
+            guard let newValue, let ids = besides, Set(ids) == Set(newValue.values.keys) else { return }
+            for (id,value) in newValue.values { if grid == nil { entries[id] = value } else { grid?.contents[id] = value } }
+            if let grid { for (id,value) in newValue.tucked { self.grid?.tucked[id]?[selected/grid.columns.count] = value } }
+            tableEdit = nil                                              // 下一次改 x，从撤回来的样子重新对
         }
     }
 

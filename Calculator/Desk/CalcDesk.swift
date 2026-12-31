@@ -22,13 +22,17 @@ import SwiftUI
         if CalcDesk.defaults?.bool(forKey:"calc.grad") == true { c.setAngle(.gradian) }
         return c
     }()
+    var pen: SciPen?                                                     // 填写页里正在写的那一格
+    @ObservationIgnored var pasted: SciPaste?                            // 填写页里刚粘的一整片
+    @ObservationIgnored var touchedCell: Int?                            // 刚才用手点的是哪一格
+    private(set) var tall = false                                        // 填写页开着，上面那张纸要高一截。单独记着，每按一下键不用惊动摆位置的那一层
     var panel: SciPanel = {
         var value = SciPanel()
         guard let defaults = CalcDesk.defaults else { return value }
         if let code = defaults.string(forKey:"calc.output"), let style = SciFormat(rawValue:code) { value.prefer(style) }
         if defaults.object(forKey:"calc.places") != nil { value.digits = min(10,max(0,defaults.integer(forKey:"calc.places"))) }
         return value
-    }()
+    }() { didSet { if tall != panel.filling { tall = panel.filling } } }
     var prefs = CWPreferences() {
         didSet {
             if let data = try? JSONEncoder().encode(prefs) { CalcDesk.defaults?.set(data,forKey:"calc.settings") }
@@ -62,15 +66,16 @@ import SwiftUI
     @ObservationIgnored var calculation: Task<Calculator,Never>?
     @ObservationIgnored var generation = 0
     @ObservationIgnored var turning: CalcAngle?                          // 正在后台按这个单位重算亮着的答案
+    @ObservationIgnored var storing: [String] = []                       // 等着算完存进哪几个变量
     @ObservationIgnored var undo: Calculator?
     private(set) var taps = 0
     func tapped() { taps += 1 }
     func press(_ k: CalcKey) {
         guard !sleeping else { return }
-        if calculation != nil { stop() }
+        if calculation != nil, k != .angle || editing != nil { stop() }      // 换单位的自己会停，还要接着存进等着的那几个变量
         if editing != nil && k == .equals { saveField(); return }
         if navigate(k) { return }
-        if k == .angle { change(c.rad ? .degree : .radian); return }
+        if k == .angle { change((turning ?? c.angle) == .radian ? .degree : .radian); return }      // 正在后台换着单位的，从要换成的那个接着换
         if k == .flip { flipOutput(); return }
         if ![.left,.right,.up,.down].contains(k) { undo = c }
         freshLine()
@@ -93,13 +98,19 @@ import SwiftUI
         Task {
             let value = await task.value
             guard generation == token else { return }
-            c = value; calculation = nil; busy = false; turning = nil; keepAngle()
+            let names = storing; storing = []
+            c = value; calculation = nil; busy = false; turning = nil; keepAngle(); names.forEach(keep)
         }
     }
     func place(_ s: CalcSpot) { if calculation != nil { stop() }; browse = nil; c.place(s) }
-    func recall(_ p: Calculator.Past) { if calculation != nil { stop() }; undo = c; freshLine(); c.recall(p); taps += 1 }
+    func recall(_ p: Calculator.Past, at spot: CalcSpot? = nil) { if calculation != nil { stop() }; undo = c; freshLine(); c.recall(p); if let spot { c.place(spot) }; taps += 1 }
     func take(_ v: CalcValue) { if calculation != nil { stop() }; undo = c; freshLine(); c.take(v); taps += 1 }
-    func type(_ s: String) { guard !sleeping else { return }; if calculation != nil { stop() }; undo = c; freshLine(); c.type(prefs.comma && s == "," && !c.listing ? "." : s) }
+    func type(_ s: String) {
+        guard !sleeping else { return }
+        if s == "=" || s == "＝", !c.verify { press(.equals); return }      // 键盘上的 = 就是 EXE，验算的时候才照字写
+        if calculation != nil { stop() }; undo = c; freshLine()
+        c.type(prefs.comma && s == "," && !c.listing ? "." : s)          // 小数点设成逗号的，敲的逗号就是小数点。log(2,8) 里还是分隔
+    }
     func paste(_ s: String) { guard !sleeping else { return }; if let v = CalcClip.long(s) { take(v); return }; if calculation != nil { stop() }; undo = c; freshLine(); c.paste(plain(s)) }
 
 }

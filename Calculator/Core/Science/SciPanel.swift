@@ -149,7 +149,7 @@ struct SciPanel: Sendable {
         form.replace = false
     }
 
-    var shift = false, bank = 0, format = SciFormat.standard, digits = 4
+    var shift = false, format = SciFormat.standard, digits = 4
     private(set) var preferred = SciFormat.standard
     static func keepingDisplay(_ old: SciPanel) -> Self {
         var p = Self()
@@ -181,6 +181,10 @@ struct SciPanel: Sendable {
     var solverPause: SciSolverPause?
     var error: String?
     var page: SciPage { stack.last ?? .keys }
+    /// 填写页开着，或者在它上面打开了菜单、结果
+    var filling: Bool { stack.contains { if case .form = $0 { true } else { false } } }
+    /// 正看着一份结果，或者从它上面点开了菜单
+    var showing: Bool { stack.contains(.result) }
     var isForm: Bool { if case .form = page { return true }; return false }
 
     mutating func open(_ page: SciPage, calc: Calculator) {
@@ -199,19 +203,19 @@ struct SciPanel: Sendable {
             form.prepare(history)
             form.focus(0)
         }
-        error = nil; bank = 0; shift = false
+        error = nil; shift = false
         stack.append(page)
     }
     mutating func back() {
         if page == .result { replayIndex = nil; pendingInput = nil }
         if isForm { drafts[form.tool] = form }
         if !stack.isEmpty { stack.removeLast() }
-        shift = false; bank = 0; error = nil
+        shift = false; error = nil
     }
     mutating func basic() {
         replayIndex = nil; pendingInput = nil
         if isForm { drafts[form.tool] = form }
-        stack = []; error = nil; shift = false; bank = 0
+        stack = []; error = nil; shift = false
     }
     // 只改本次解的显示。保留输入、默认复数格式、Ans 和已经保存的寄存器。
     mutating func showRoots(polar: Bool) {
@@ -251,6 +255,6 @@ struct SciPanel: Sendable {
         report = result
         archiveResult()
         drafts[form.tool] = form
-        error = nil; bank = 0; if !inPlace || page != .result { stack.append(.result) }
+        error = nil; if !inPlace || page != .result { stack.append(.result) }
     }
 }

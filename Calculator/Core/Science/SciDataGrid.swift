@@ -35,7 +35,8 @@ struct SciDataGrid: Sendable {
     private(set) var fields: [SciField] = []
     var contents: [String:String] = [:]
     var full: String?                                                    // 行数满了还往下走过，当时说的那句话
-    var hidden: [String:[String]] = [:]                                  // 没显示的预计值，行怎么动它就怎么动
+    var tucked: [String:[String]] = [:]                     // 这会儿没露出来的预计值，跟着各自那一行走。比 x 多出来的也留着
+    private(set) var edition = 0                                         // 插过、删过、排过几次。行挪过了，原来那支笔的撤消就不作数
     var groups: [SciGroup] { [.init(title:"",columns:columns.count,fields:fields)] }
     var count: Int { fields.count/columns.count }
 
@@ -66,16 +67,18 @@ struct SciDataGrid: Sendable {
     mutating func insert(_ i: Int, blank: Bool = false) throws {
         guard count < limit else { throw CalcWoe(say:"当前列表最多可填 \(limit) 行。") }
         guard (0...count).contains(i) else { throw CalcWoe(say:"请先选择一行。") }
+        edition += 1
+        for (id,cells) in tucked where i < count || cells.count == count { tucked[id]!.insert("",at:i) }
         let new = columns.map { $0.id == "freq" ? "1" : blank || $0.id.hasPrefix("verify") ? "" : "0" }
         append(new)
         for k in stride(from:count-1,to:i,by:-1) { update(row(k-1),at:k) }
         update(new,at:i)
-        for (id,list) in hidden where i < list.count { hidden[id]?.insert("",at:i) }
     }
     mutating func remove(_ i: Int) {
         guard (0..<count).contains(i) else { return }
+        edition += 1
+        for id in tucked.keys { tucked[id]!.remove(at:i); if tucked[id]!.isEmpty { tucked[id] = [""] } }
         for k in i..<(count-1) { update(row(k+1),at:k) }
-        for (id,list) in hidden where i < list.count { hidden[id]?.remove(at:i) }
         for f in fields.suffix(columns.count) { contents.removeValue(forKey:f.id) }
         fields.removeLast(columns.count)
         if fields.isEmpty { append(Array(repeating:"",count:columns.count)) }
@@ -96,24 +99,27 @@ struct SciDataGrid: Sendable {
             if order == 0 { return a.n < b.n }
             return descending ? order > 0 : order < 0
         }
+        edition += 1
         for (i,t) in tuples.enumerated() { update(t.cells,at:i) }
-        for (id,list) in hidden { hidden[id] = tuples.map { list.indices.contains($0.n) ? list[$0.n] : "" } }
+        for (id,old) in tucked { tucked[id] = tuples.map { old[$0.n] } + old.dropFirst(filled) }
     }
     /// 这一行还没填。频数自己带着 1，不算填过
     func blank(_ i: Int) -> Bool { zip(columns,row(i)).allSatisfy { f,v in v.isEmpty || f.id == "freq" && v == "1" } }
+    /// 只列一个函数的时候，另一个函数的预计值不露出来
+    mutating func tuck(_ id: String,_ raw: String) {
+        let cells = SciData.split(raw)
+        guard !cells.isEmpty else { return }
+        tucked[id] = (0..<max(count,cells.count)).map { cells.indices.contains($0) ? cells[$0] : "" }
+    }
     func write(into entries: inout [String:String]) {
         var n = count
         while n > 0, blank(n-1) { n -= 1 }
+        for (id,cells) in tucked { entries[id] = cells.lastIndex { !$0.isEmpty }.map { cells.prefix(max(n,$0+1)).joined(separator:",") } ?? "" }
         for (j,column) in columns.enumerated() {
             var data = (0..<n).map { contents[fields[$0*columns.count+j].id] ?? "" }
             if data.allSatisfy(\.isEmpty) { entries[column.id] = ""; continue }
             if column.id == "freq" { data = data.map { $0.isEmpty ? "1" : $0 } }
             entries[column.id] = data.joined(separator:",")
-        }
-        for (id,list) in hidden {
-            var list = Array(list.prefix(n))
-            while list.last == "" { list.removeLast() }
-            entries[id] = list.joined(separator:",")
         }
     }
 }
@@ -151,9 +157,8 @@ extension SciForm {
         let field = fields[index], env = SciEnvironment(angle:calc.angle,memory:calc.memory,ans:calc.ans)
         let value: CalcValue
         if tool == .sheet {
-            // 格子里看见的是上次算好的数，存的就是它：再算一遍，随机数会换掉。正在编辑或看公式时按当前输入求值。
-            if sheetTools.showValues, index != selected || replace,
-               let displayed = sheetTools.values[field.id] {
+            // 存看得见的那个数：手动模式露着上次重算的，带随机数的再算一遍就变了。正在编辑、看公式的时候按当前输入求值。
+            if index != selected || replace, let displayed = shownValue(field.id), !sheetTools.automatic || sheetTools.current(entries) {
                 value = displayed
             } else {
                 guard let v = try SciSheet(entries,env).values(only:[field.id])[field.id] else { throw empty }
@@ -162,7 +167,7 @@ extension SciForm {
         } else {
             value = try env.value(content(field))
         }
-        calc.memory.values[name] = try env.memory.checked(value)
+        calc.memory.store(try env.memory.checked(value),in:name)
     }
 
     func statsRowLimit(for data: [String:String]) -> Int {
@@ -187,12 +192,9 @@ extension SciForm {
             columns.removeLast()
             limit = statsRowLimit(for:entries)
         }
-        grid = try SciDataGrid(columns:columns,raws:columns.map(content),limit:limit)
-        if tool == .table {
-            for id in ["verifyF","verifyG"] where !columns.contains(where:{ $0.id == id }) {
-                if let raw = entries[id], !raw.isEmpty { grid?.hidden[id] = SciData.split(raw) }
-            }
-        }
+        var data = try SciDataGrid(columns:columns,raws:columns.map(content),limit:limit)
+        if tool == .table { for id in ["verifyF","verifyG"] where !columns.contains(where:{ $0.id == id }) { data.tuck(id,entries[id] ?? "") } }
+        grid = data
         focus(0)
     }
     mutating func closeGrid() {
@@ -207,21 +209,6 @@ extension SciForm {
         try data.insert(at,blank:atEnd)
         grid = data; changed()
         focus(at*data.columns.count)
-    }
-    /// 下一格、上一格。一行行填数据的时候，到底了就添一行；绕回头一行，接着填的数会把它盖掉。只有一格就留在原处，接着写
-    mutating func hop(_ by: Int) throws {
-        if let data = grid, !fields.indices.contains(selected+by) {
-            guard by > 0 else { return }
-            if data.blank(data.count-1) { focus((data.count-1)*data.columns.count) }      // 这一行还空着，回到它的头一格
-            else { try extend(column:0) }
-        } else if fields.count > 1 { advance(by) }
-    }
-    /// 在最后一行往下走。这一行还空着就不添
-    mutating func extend(column: Int) throws {
-        guard var data = grid, !data.blank(data.count-1) else { return }
-        do { try data.insert(data.count,blank:true) } catch { grid?.full = (error as? CalcWoe)?.say; throw error }
-        grid = data                                                      // 只是走到底，没有改数，还原照样留着
-        focus((data.count-1)*data.columns.count+column)
     }
     mutating func removeRow() {
         guard var data = grid else { return }
@@ -239,6 +226,7 @@ extension SciForm {
     mutating func clearRows() {
         guard let data = grid else { return }
         for column in data.columns { entries[column.id] = nil }
+        for id in data.tucked.keys { entries[id] = nil }
         grid = nil
         changed(); try? openGrid()
     }

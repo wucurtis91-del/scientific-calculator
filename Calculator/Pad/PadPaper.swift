@@ -38,13 +38,13 @@ struct PadPaper: View {
         let row = c.now?.row ?? c.line.row, spot = c.now == nil ? c.line.spot : nil
         if f.beside {
             HStack(spacing:0) {
-                CalcNowLine(ink:f.ink,row:row,spot:spot,room:f.ink.box.width+7,high:f.line,u:u)
+                CalcNowLine(ink:f.ink,row:row,spot:spot,room:f.ink.box.width+7,high:f.line,u:u,calm:c.say != nil)
                 Spacer(minLength:0)
                 answer(c,f,room)
             }
         } else {
             VStack(alignment:.leading,spacing:6*u) {
-                CalcNowLine(ink:f.ink,row:row,spot:spot,room:room,high:f.line,u:u)
+                CalcNowLine(ink:f.ink,row:row,spot:spot,room:room,high:f.line,u:u,calm:c.say != nil)
                 VStack(alignment:.trailing,spacing:2*u) {
                     if let say = c.say {
                         Text(desk.tr(say)).font(Ink.font(17*u)).fixedSize(horizontal:false,vertical:true)
@@ -103,16 +103,19 @@ struct PadPaper: View {
 /// 上面算过的一行。式子靠左，答案靠右。
 private struct PadPast: View {
     let desk: CalcDesk, p: Calculator.Past, room: CGFloat, u: CGFloat, on: Bool
+    @State private var ghost: CalcInk.Stop?
     var body: some View {
+        let ink = InkFit.ink(p.row,19*u,room:room*0.54)
         let value = p.rendered(style:desk.panel.preferred,options:desk.prefs,digits:desk.panel.digits,shift:0)
         let exact = p.extra == .normal && !desk.prefs.io.linear && value == p.value.exactly
         let tree = MathTree.row([.txt("=","n"),.txt(" ","o"),exact ? p.value.tree() : .txt(value,"n")])
         let box = MathTypesetter().box(tree,19*u,inline:false)
         let fit = max(0.45,min(1,room*0.42/max(box.width+2,1),72*u/max(box.height+2,1)))
         HStack(spacing:12*u) {
-            Button { CalcClicks.key(.shift); desk.recall(p) } label: {
-                InkFit(row:p.row,size:19*u,room:room*0.54).frame(maxWidth:.infinity,minHeight:44*u,alignment:.leading).contentShape(.rect)
-            }.accessibilityLabel("↺ "+desk.tr(p.row.spoken)).accessibilityHint(desk.tr("拿下来接着改"))
+            InkCaret(ink:ink,row:p.row,spot:nil,ghost:ghost,calm:false).frame(maxWidth:room*0.54,alignment:.leading).clipped().frame(maxWidth:.infinity,minHeight:44*u,alignment:.leading)
+                .modifier(InkTouch(ink:ink,corner:CGPoint(x:0,y:(max(44*u,ink.box.height+2)-ink.box.height-2)/2),ghost:$ghost) { CalcClicks.key(.shift); desk.recall(p,at:$0) })
+                .accessibilityElement(children:.ignore).accessibilityAddTraits(.isButton).accessibilityAction { desk.recall(p) }
+                .accessibilityLabel("↺ "+desk.tr(p.row.spoken)).accessibilityHint(desk.tr("拿下来接着改"))
             Button { CalcClicks.key(.shift); desk.take(p.value) } label: {
                 MathLine(tree:tree,size:19*u*fit).fixedSize().frame(width:box.width*fit > room*0.42 ? room*0.42 : nil,alignment:.leading).clipped().frame(minWidth:44*u,minHeight:44*u,alignment:.trailing).contentShape(.rect)
             }.foregroundStyle(Ink.black).accessibilityLabel("= "+value).accessibilityHint(desk.tr("当一个数放进现在这一行"))

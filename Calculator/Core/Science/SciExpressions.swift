@@ -39,32 +39,62 @@ struct SciTokens {
             if next == "-" || next == "+" { sign = String(chars[index]); index += 1 }
             let exp = read(digit)
             if !exp.isEmpty { n += "E"+sign+exp }
-            else if chars[start] == "E", next?.isLetter != true { throw CalcWoe(say:"还没填指数。") }  // 2E 是 ×10ˣ 只写了一半，不是 2 乘变量 E
+            // 变量 E 存成 (E)。数后面光一个 E，是指数还没填，或者填的不是整数
+            else if chars[start] == "E", next?.isLetter != true { throw CalcWoe(say:CalcCall.power) }
             else { index = start }
         }
         return n
     }
-    /// 键盘上 ×10ˣ 写的 ᴇ。跟平方一样作用在前面整个数上，(2)ᴇ3² 是 2000 的平方
-    mutating func scale() throws -> String {
-        index += 1
-        let sign = pop("-") ? "-" : ""
-        if sign.isEmpty { _ = pop("+") }
-        let n = read { $0.isASCII && $0.isNumber }
-        guard !n.isEmpty else { throw CalcWoe(say:"还没填指数。") }
-        return "1E"+sign+n
-    }
-    mutating func name() -> String { read { $0.isLetter && !"ᴇ𝑒𝐸".contains($0) }.lowercased() }
     mutating func read(_ accept:(Character)->Bool) -> String {
         spaces()
         let start = index
         while let c = next, accept(c) { index += 1 }
         return String(chars[start..<index])
     }
+    /// 函数名读完了，停在左括号上：连括号带里面，整段取出来
+    mutating func enclosed(allowEnd: Bool = false) throws -> String {
+        spaces()
+        let start = index
+        var depth = 0
+        while let c = next {
+            index += 1
+            if c == "(" { depth += 1 }
+            if c == ")" { depth -= 1; if depth == 0 { return String(chars[start..<index]) } }
+        }
+        guard allowEnd, depth > 0 else { throw CalcWoe(say:"还少一个右括号。") }
+        return String(chars[start..<index]) + String(repeating:")",count:depth)
+    }
+    /// rep(0.1,6) 是循环小数，rep(2+i) 是实部
+    mutating func literal(_ name: String, allowEnd: Bool) throws -> String? {
+        let start = index, raw = try enclosed(allowEnd:allowEnd)
+        // 里面的 log(2,8) 也有逗号，只看最外层的
+        if name == "rep", SciData.split(String(raw.dropFirst().dropLast())).count < 2 { index = start; return nil }
+        return raw
+    }
+    /// 排列、组合。前后的空格不管
+    mutating func choosing() -> String? {
+        spaces()
+        return ["npr","ncr"].first { starts($0,foldCase:true) }
+    }
     mutating func end() throws {
         spaces(); if let c = next { throw CalcWoe(say:"请检查「\(c)」前后的写法。") }
     }
     mutating func close(allowEnd: Bool = false) throws {
         guard pop(")") || (allowEnd && next == nil) else { throw CalcWoe(say:"还少一个右括号。") }
+    }
+}
+
+extension SciEnvironment {
+    /// 只收实数的几个函数：复数、矩阵、向量的算式里也写得了，参数都是实数就交给普通计算
+    static let scalarCalls: Set<String> = ["root","cbrt","gcd","lcm","int","intg","rnd"]
+    /// 带分数、度分秒、循环小数这几个，里面的数字要照原样读，整段交给普通计算
+    static let literalCalls: Set<String> = ["mix","dms","rep","rndfix","ranint"]
+    /// 排列、组合只收实数
+    func arrange(_ name: String,_ n: CalcValue,_ r: CalcValue) throws -> CalcValue {
+        try value("(\(n.exactly ?? String(n.d)))\(name)(\(r.exactly ?? String(r.d)))")
+    }
+    func scalar(_ name: String,_ args: [CalcValue]) throws -> CalcValue {
+        try value(name+"("+args.map { $0.exactly ?? String($0.d) }.joined(separator:",")+")")
     }
 }
 
@@ -110,10 +140,13 @@ extension SciComplex {
     }
 
     static func read(_ text: String, env: SciEnvironment, allowEnd: Bool = true) throws -> SciComplexValue {
-        var p = try SciTokens(Calculator.cellText(text).replacingOccurrences(of:"^(−1)",with:"⁻¹"),postfixPowers:true)   // x⁻¹ 那颗键写的，再平方是平方整个数
+        var p = try SciTokens(text,postfixPowers:true)
         var depth = 0
         func evaluate(_ name: String,_ input: SciComplexValue,_ second: SciComplexValue?) throws -> SciComplexValue {
             let z = input.number, v = second?.number ?? z
+            if SciEnvironment.scalarCalls.contains(name), z.im == 0, v.im == 0 {
+                return try .init(env.scalar(name,[input.real] + (second.map { [$0.real] } ?? [])))
+            }
             guard second == nil || name == "log" else { throw CalcWoe(say:"\(name) 只接受一个参数。") }
             switch name {
             case "sqrt": return try input.squareRoot()
@@ -142,23 +175,18 @@ extension SciComplex {
             default: throw CalcWoe(say:"复数模式不支持 \(name)。")
             }
         }
-        func expression(_ minLevel: Int = 0, raised: Bool = false) throws -> SciComplexValue {   // raised：正在读 ^ 右边那一截
+        func expression(_ minLevel: Int = 0) throws -> SciComplexValue {
             depth += 1
             guard depth <= 48 else { throw CalcWoe(say:"算式嵌套过深，请拆开计算。") }
             defer { depth -= 1 }
             var a: SciComplexValue
-            if p.pop("-") { a = try expression(max(4,minLevel)).negated }   // 10^−3i 的指数到 3 为止
+            if p.pop("-") { a = try expression(max(4,minLevel)).negated }           // 10^−3i 的指数到 3 为止
             else if p.pop("+") { a = try expression(max(4,minLevel)) }
-            else if p.pop("(") {
-                a = try expression(); try p.close(allowEnd:allowEnd)
-                if raised, p.next == "ᴇ" { return a }                    // 2^(3)ᴇ2 是 8 × 10²
-            }
+            else if p.pop("(") { a = try expression(); try p.close(allowEnd:allowEnd) }
             else if p.pop("√") { a = try expression(6).squareRoot() }
             else if p.pop("π") || p.word("pi") { a = .init(.pi) }
-            else if p.next == "ᴇ" { a = .init(.init(.one)) }                 // 前面没有数，就是 1 × 10ⁿ
-            else if p.pop("𝑒") { a = .init(.e) }
-            else if p.pop("𝐸") { a = env.memory.complexValues["E"] ?? .init(env.memory.read("E")) }
-            else if !p.starts("im",foldCase:true), p.word("i") { a = .init(.init(.zero),.init(.one)) }
+            else if p.word("ran#") { a = try .init(env.value("Ran#")) }
+            else if !p.starts("im",foldCase:true), !p.starts("int",foldCase:true), p.word("i") { a = .init(.init(.zero),.init(.one)) }
             else if p.word("ans") {
                 if let answer = env.memory.complexAns { a = answer }
                 else { a = try .init(env.memory.realAnswer(env.ans)) }
@@ -168,8 +196,9 @@ extension SciComplex {
                 a = env.memory.complexValues[name] ?? .init(env.memory.read(name))
                 p.index += 1
             } else if p.next?.isLetter == true {
-                let name = p.name()
+                let name = p.read(\.isLetter).lowercased()
                 if name == "e" { a = .init(.e) }
+                else if SciEnvironment.literalCalls.contains(name), let raw = try p.literal(name,allowEnd:allowEnd) { a = try .init(env.value(name+raw)) }
                 else {
                     guard p.pop("(") else { throw CalcWoe(say:"\(name) 后面请加括号。") }
                     let z = try expression(), second = try p.pop(",") ? expression() : nil
@@ -180,7 +209,6 @@ extension SciComplex {
             while true {
                 p.spaces()
                 guard let op = p.next, op != ")", op != "," else { break }
-                if op == "ᴇ" { a = try a.times(.init(env.value(p.scale()))); continue }
                 // ²、³、⁻¹ 依次作用于左边的值。手写 ^ 仍可嵌套右侧的幂。
                 if op == "²" || op == "³" || p.starts("⁻¹") {
                     let n: Int128 = op == "²" ? 2 : op == "³" ? 3 : -1
@@ -206,10 +234,18 @@ extension SciComplex {
                     }
                     continue
                 }
+                if let name = p.choosing() {
+                    if 3 < minLevel { break }
+                    p.index += name.count
+                    let b = try expression(4)
+                    guard a.imaginary.d == 0, b.imaginary.d == 0 else { throw CalcWoe(say:"排列、组合只收实数。") }
+                    a = try .init(env.arrange(name,a.real,b.real))
+                    continue
+                }
                 let level = ["+":1,"-":1,"*":2,"/":2,"∠":3,"^":5][String(op)] ?? 4
                 if level < minLevel { break }
                 if level != 4 { p.index += 1 }
-                let b = try expression(op == "^" ? level : level+1,raised:op == "^")
+                let b = try expression(op == "^" ? level : level+1)
                 switch op {
                 case "+": a = try a.plus(b)
                 case "-": a = try a.plus(b.negated)

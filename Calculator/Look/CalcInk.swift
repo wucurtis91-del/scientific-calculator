@@ -15,9 +15,10 @@ import SwiftUI
         log.on = false; stops = log.got
     }
     /// 离他点的地方最近的一处。竖着差得远的不算近：点分母不许跳到分子去
-    func near(_ p: CGPoint) -> CalcSpot? {
-        func far(_ s: Stop) -> CGFloat { abs(s.at.x - p.x) + 2.4 * max(0, p.y - s.at.y - s.s * 0.74, s.at.y - s.s * 0.2 - p.y) }
-        return stops.min { far($0) < far($1) }?.spot
+    func closest(_ p: CGPoint) -> Stop? {
+        // 两处一样远的，竖着更对得上的那一处：几次根的左边，点在小字那么高的是小字，点在大字那么高的才是整个根号前面
+        func far(_ s: Stop) -> CGFloat { abs(s.at.x - p.x) + 2.4 * max(0, p.y - s.at.y - s.s * 0.74, s.at.y - s.s * 0.2 - p.y) + 0.02 * abs(p.y - s.at.y - s.s * 0.27) }
+        return stops.min { far($0) < far($1) }
     }
     private static func line(_ r: CalcRow, _ path: [CalcSpot.Step], _ s: CGFloat, _ log: Log) -> MathBox {
         func stop(_ i: Int) -> MathBox { MathBox(draw: { _, o in if log.on { log.got.append(Stop(spot: CalcSpot(path: path, at: i), at: o, s: s)) } }) }
@@ -138,7 +139,9 @@ import SwiftUI
         case .nPr: set.text(" P ", "n", s)
         case .nCr: set.text(" C ", "n", s)
         case .comma: set.text(", ", "n", s)
+        case .cw(.relation(let r)): set.text(" " + r.rawValue + " ", "n", s)
         case .cw(let mark): set.text(mark.text, "n", s)
+        case .word(let w): set.text(CalcTongue.infix.contains(w) && w.count > 1 ? " " + w + " " : w.hasPrefix("[") && w.count > 3 ? String(w.dropFirst().dropLast()) : w, w == "i" ? "v" : "n", s)
         case .open: set.glyphs("(", s)
         case .close: set.glyphs(")", s)
         }
@@ -196,7 +199,7 @@ extension CalcRow {
         map { a in
             switch a {
             case .sign(let g): switch g { case .digit(let n): "\(n)"; case .dot: "点"; case .minus: " 负 "; case .add: " 加 "; case .sub: " 减 "; case .mul: " 乘 "; case .div: " 除以 "; case .open: " 左括号 "; case .close: " 右括号 "; case .pi: " 派 "; case .e: " e "; case .ans: " 上一次的结果 "
-            case .variable(let name): " 变量 \(name) "; case .factorial: " 阶乘 "; case .percent: " 百分号 "; case .nPr: " 排列 "; case .nCr: " 组合 "; case .comma: " 逗号 "; case .cw(let mark): " " + mark.text + " " }
+            case .variable(let name): " 变量 \(name) "; case .factorial: " 阶乘 "; case .percent: " 百分号 "; case .nPr: " 排列 "; case .nCr: " 组合 "; case .comma: " 逗号 "; case .cw(let mark): " " + mark.text + " "; case .word(let w): " " + w + " " }
             case .frac(let x, let y): " 分数，分子 \(x.heard)，分母 \(y.heard)，"
             case .up(let k): k == [.sign(.digit(2))] ? " 的平方 " : " 的 \(k.heard) 次方 "
             case .root(let x): " 根号下 \(x.heard)，"
@@ -210,11 +213,12 @@ extension CalcRow {
     private var heard: String { isEmpty ? "空着" : spoken }
 }
 
-/// 只看不改的一行，放不下就缩，最小四成
-struct InkFit: View {
-    let row: CalcRow, size: CGFloat, room: CGFloat
-    var alignment: Alignment = .leading
-    var body: some View { let a = CalcInk(row, size), k = max(0.4, min(1, room / max(a.box.width + 2, 1))), b = k > 0.99 ? a : CalcInk(row, size * k); Drawn(box: b.box, id: row).frame(maxWidth: room, alignment: alignment).clipped() }
+/// 只看不改的一行，放不下就缩，最小四成。most：最高多少。least：因为太宽，最小缩到几成
+@MainActor enum InkFit {
+    static func ink(_ row: CalcRow, _ size: CGFloat, room: CGFloat, most: CGFloat = .infinity, least: CGFloat = 0.4) -> CalcInk {
+        let a = CalcInk(row, size), k = max(0.4, min(1, max(least, (room - 2) / max(a.box.width, 1)), (most - 2) / max(a.box.height, 1)))
+        return k > 0.99 ? a : CalcInk(row, size * k)
+    }
 }
 struct MathFit: View {
     let tree: MathTree, size: CGFloat, room: CGFloat, most: CGFloat

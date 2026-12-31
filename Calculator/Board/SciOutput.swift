@@ -32,7 +32,7 @@ struct SciOutput: View {
                                     }
                                     Spacer(minLength:0)
                                     if row.count > 1 { cell(row[1],true) }
-                                    if report.equationRoots[i] != nil { rootStorage(i) }
+                                    if report.equationRoots[i] != nil { rootStorage(i,row.first?.text ?? "") }
                                 }.padding(.horizontal,14*u).frame(minHeight:44*u)
                             }
                         }.padding(.vertical,5*u)
@@ -98,7 +98,7 @@ struct SciOutput: View {
                 .fixedSize().accessibilityElement(children:.contain).accessibilityLabel(desk.tr("本次结果格式"))
         }.padding(.horizontal,14*u).frame(minHeight:44*u)
     }
-    private func rootStorage(_ index: Int) -> some View {
+    private func rootStorage(_ index: Int,_ name: String) -> some View {
         CalcPopKey(rows:{ CalcMemory.names.map { name in
             .init(desk.tr("存入")+" "+name) {
                 do {
@@ -110,7 +110,7 @@ struct SciOutput: View {
         } }) {
             Text(desk.tr("存入")).font(Ink.font(14*u,nil,.medium))
                 .frame(minWidth:44*u,minHeight:44*u).contentShape(.rect)
-        }.fixedSize().accessibilityLabel((report.rows[index].first?.text ?? "")+" "+desk.tr("存入变量"))
+        }.fixedSize().accessibilityLabel(name+" "+desk.tr("存入变量"))
     }
     private var table: some View {
         let header = report.header, rows = report.rows

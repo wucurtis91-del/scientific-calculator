@@ -142,7 +142,7 @@ struct SciOutput: View {
         let size: CGFloat = full ? 19 : 16
         if let v = entry.number {
             let text = desk.shown(entry)
-            Button { desk.receive(v,entry.display) } label: {
+            Button { desk.carry(entry) } label: {
                 Text(text).font(Ink.font((size+2)*u,Ink.exam)).monospacedDigit().foregroundStyle(Ink.pen)
                     .multilineTextAlignment(.trailing).minimumScaleFactor(full ? 0.72 : 1)
                     .frame(minWidth:32*u,minHeight:44*u,alignment:full ? .trailing : .center).contentShape(.rect)

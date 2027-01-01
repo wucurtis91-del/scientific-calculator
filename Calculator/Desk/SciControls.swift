@@ -84,20 +84,36 @@ import SwiftUI
         } else if c.canUndo { c.undo(); panel.basic() }
         else { panel.error = "没有可撤消的输入。" }
     }
-    /// display：点的那一格平常怎么写
-    func receive(_ number: CalcValue,_ display: SciEntry.Display = .preference) {
+    /// 点结果页上的一个数，拿回计算那一屏接着算
+    func carry(_ entry: SciEntry) {
+        guard let number = entry.number else { return }
+        receive(number,seen:entry.display == .verification ? nil : shown(entry),fixed:entry.display == .norm1)     // 核对那一格写的是 True，不是数
+    }
+    /// seen：点的时候页上露着的那串字，回到计算那一屏写法跟它一致。fixed：那一格规定了怎么写，不跟它，照设置
+    func receive(_ number: CalcValue,seen: String? = nil,fixed: Bool = false) {
         if calculation != nil || operation != nil { stop() }             // 「再算一次」还没掷完就点了旧的，那一次不要了
-        // 结果页上写的是小数，亮出来还是小数；换成了分数的还是分数。没有精确写法的数只有一种写法，位数照设置
-        let turned = !number.hasExact ? nil : panel.turned ?? (plainStyle && usual(number,display) != precise(number) ? .decimal : nil)
         undo = c; panel.basic(); freshLine()
         let left = c.line.here.prefix(c.line.spot.at).last
         let unfinished = !c.line.spot.path.isEmpty || left?.op == true || left?.is(.open) == true
         if c.now == nil && unfinished { c.take(number) }
         else {
             c.accept(number)
-            if let turned { forceExact = turned == .exact; panel.format = turned == .exact ? .standard : .decimal }
+            if let seen { follow(seen,fixed:fixed) }
         }
         tapped()
+    }
+    /// 亮着的答案换成跟 seen 一样的写法
+    private func follow(_ seen: String,fixed: Bool) {
+        func exact(_ s: String?) -> Bool { s?.contains { "/√π".contains($0) } == true }
+        func write(_ style: SciFormat,_ force: Bool) -> String? { panel.format = style; forceExact = force; return output }
+        if !fixed {
+            // 照设置写出来就一样的不动，不然换成小数或精确值试试。页上是小数、又有精确写法的先试小数，接着按「转换」头一下就换成精确值
+            var ways = [(panel.preferred,false),(.decimal,false),(.standard,true)]
+            if panel.preferred == .standard && !exact(seen) && exact(write(.standard,true)) { ways.swapAt(0,1) }
+            for (style,force) in ways where write(style,force) == seen { return }
+            // 计算那一屏有自己的规矩，写不成一模一样的。太长的精确值写十位小数，不照 Fix 截短；太小的小数照 Norm 写成乘十的几次方
+            if !exact(seen) { _ = write(.decimal,false) }
+        } else if exact(write(panel.preferred,false)) { panel.format = .decimal }      // 照设置，只是不把小数变成分数
     }
     func register(_ name: String) {
         if calculation != nil { if !storing.contains(name) { storing.append(name) }; return }      // 正在算，等它算完。接连存几个的都存
@@ -165,11 +181,9 @@ import SwiftUI
         }
     }
 
-    /// 设置里没有另外挑过怎么写数
-    private var plainStyle: Bool { panel.preferred == .standard && !prefs.io.decimal && !prefs.symbols && !prefs.mixed }
     /// 照设置里的默认写法
     private func usual(_ v: CalcValue,_ display: SciEntry.Display) -> String {
-        if plainStyle {
+        if panel.preferred == .standard && !prefs.io.decimal && !prefs.symbols && !prefs.mixed {
             return prefs.tokens(display == .decimal ? v.plain : v.label)
         }
         return Calculator.Past(row:[],value:v).rendered(style:panel.preferred,options:prefs,digits:panel.digits)

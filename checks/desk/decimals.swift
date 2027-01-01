@@ -72,45 +72,81 @@ extension KeyProof {
         restart(); d.prefs.mixed = true; d.prefs.symbols = true; form(.ratio); for (i,v) in ["1","π","1"].enumerated() { d.panel.form.entries[d.panel.form.fields[i].id] = v }; try await run()
         try test("两样都开，π 先写小数 \(texts()) \(d.turnKey ?? "")",d.decimals && d.turnKey == "换成精确值"); d.turnReport(); try test("换成 π \(texts())",texts()[0][1] == "π" && d.turnKey == "换成小数"); d.prefs.mixed = false
         // 工程符号下换成分数，点回计算还是分数
-        form(.ratio); for (i,v) in ["2","1","1"].enumerated() { d.panel.form.entries[d.panel.form.fields[i].id] = v }; try await run(); d.turnReport(); try test("500 m 换成分数 \(texts())",texts()[0][1] == "1/2"); d.receive(d.panel.report.rows[0][1].number!); try expect("1/2"); d.prefs.symbols = false; restart()
+        form(.ratio); for (i,v) in ["2","1","1"].enumerated() { d.panel.form.entries[d.panel.form.fields[i].id] = v }; try await run(); d.turnReport(); try test("500 m 换成分数 \(texts())",texts()[0][1] == "1/2"); d.carry(d.panel.report.rows[0][1]); try expect("1/2"); d.prefs.symbols = false; restart()
         // 小数点设成逗号
         d.prefs.comma = true; try await { form(.ratio); for (i,v) in ["3","1","5"].enumerated() { d.panel.form.entries[d.panel.form.fields[i].id] = v }; try await run() }(); d.turnReport(); try test("逗号小数点 \(texts())",texts()[0][1] == "1,666666667"); d.prefs.comma = false
         // 存进变量、点回计算里的还是原来的数；点的时候写小数，亮出来也写小数
         try await fill(.ratio,["3","1","5"]); d.turnReport(); d.register("A"); try test("存的是 5/3",d.c.memory.read("A").exactly == "5/3")
-        d.receive(d.panel.report.rows[0][1].number!); try test("点回计算，写的是小数 \(d.output ?? "")",d.output == "1.666666667" && d.c.now?.value.exactly == "5/3"); d.flipOutput(); try expect("5/3")
-        try await fill(.ratio,["3","1","5"]); d.receive(d.panel.report.rows[0][1].number!); try expect("5/3")
+        d.carry(d.panel.report.rows[0][1]); try test("点回计算，写的是小数 \(d.output ?? "")",d.output == "1.666666667" && d.c.now?.value.exactly == "5/3"); d.flipOutput(); try expect("5/3")
+        try await fill(.ratio,["3","1","5"]); d.carry(d.panel.report.rows[0][1]); try expect("5/3")
         // iPad 上键一直在旁边：结果页里「格式」「转换」跟纸上那颗一样，来回换；≈ 只管换成小数。没有可换的，这几颗淡着
         try await fill(.ratio,["3","1","5"]); for k: CWAction in [.page(.format),.key(.flip)] {
             try test("结果页的 \(k) 亮着",d.padTakes(k)); d.padSend(k); try test("\(k) 换成小数 \(texts())",texts()[0][1] == "1.666666667" && d.panel.page == .result)
             d.padSend(k); try test("\(k) 换回来 \(texts())",texts()[0][1] == "5/3" && d.panel.page == .result) }
         try test("写着分数，≈ 亮着",d.padTakes(.approximate)); d.padSend(.approximate); try test("≈ 换成小数 \(texts())",texts()[0][1] == "1.666666667" && !d.padTakes(.approximate)); d.padSend(.approximate); try test("再按不换回去",texts()[0][1] == "1.666666667")
         try await fill(.ratio,["1","2","4"]); try test("得整数 \(texts())，没有可换的",d.turnKey == nil && ![CWAction.page(.format),.key(.flip),.approximate].contains { d.padTakes($0) })
-        // 点一个数接着算：结果页上是什么写法，回到计算那一屏还是什么写法
-        func flat(_ s: String) -> String { s.replacingOccurrences(of:" ",with:"").replacingOccurrences(of:"×10^",with:"×10").map { c in "⁰¹²³⁴⁵⁶⁷⁸⁹".firstIndex(of:c).map { String("⁰¹²³⁴⁵⁶⁷⁸⁹".distance(from:"⁰¹²³⁴⁵⁶⁷⁸⁹".startIndex,to:$0)) } ?? (c == "⁻" ? "−" : String(c)) }.joined() }      // 1×10^12 和 1 × 10¹² 是一回事
-        func carried(_ name: String,_ r: Int,_ c: Int) throws { let seen = texts()[r][c], v = d.panel.report.rows[r][c]; d.receive(v.number!,v.display); try test("\(name)：结果页写 \(seen)，点回去写 \(d.output ?? "")",d.output.map(flat) == flat(seen) && d.c.now?.value.d == v.number?.d) }
-        for turns in 0...2 { restart(); form(.table); for (name,v) in ["起点":"1","终点":"3","步长":"1"] { d.panel.form.entries[d.panel.form.fields.first { $0.name == name }!.id] = v }; d.panel.form.entries["line0"] = "x/3"; try await run(); try test("函数表第一行是 1/3",d.panel.report.rows[0][1].number?.exactly == "1/3"); for _ in 0..<turns { d.turnReport() }; try carried("函数表换 \(turns) 次",0,1) }
-        for turns in 0...2 { restart(); form(.complex); d.panel.form.edit("1/2+i"); try await run(); d.panel.digits = 2; d.panel.prefer(.fixed); for _ in 0..<turns { d.turnReport() }; let i = d.panel.report.rows.firstIndex { $0[0].text.hasPrefix("arg") }!; try carried("Fix 2 的辐角，换 \(turns) 次",i,1); d.panel.digits = 4; d.panel.prefer(.standard) }
-        // 各种数、各种默认写法、换几次，都一样：看见什么，点回去就是什么
-        func sweep(_ b: String,_ name: String) async throws {
-            for turns in 0...2 {
-                form(.ratio); for (i,v) in ["1",b,"1"].enumerated() { d.panel.form.entries[d.panel.form.fields[i].id] = v }; try await run()
-                for _ in 0..<turns { d.turnReport() }; try carried("\(name)，1 : \(b)，换 \(turns) 次",0,1)
-            }
-        }
-        // 求解器的解，写的是它自己那一种小数
-        for (text,guess) in [("2x-1","1"),("x^2-2","1"),("3x-1","1"),("x-7","1")] { for turns in 0...1 { restart(); form(.solver); d.panel.form.entries[d.panel.form.fields[0].id] = text+"=0"; d.panel.form.entries[d.panel.form.fields[1].id] = guess; try await run(); for _ in 0..<turns { d.turnReport() }; try carried("求解 \(text)，换 \(turns) 次",0,1) } }
-        for b in ["3","5/3","-7/4","√2","√2+√3","√3-√2","(√2+√3)/2","(1+√5)/2","3√2/4","π","2π/3","π+1","√2+√3+√5","1/3+√2","ln(2)","10^12","10^-12","0.1","123456/7"] {
-            restart(); try await sweep(b,"平常")
-            // 一行写的时候，主屏的根号和 π 本来就只写小数
-            for io in [CWIO.mathDecimal,.line,.lineDecimal] where !io.linear || !b.contains { "√π".contains($0) } { restart(); d.prefs.io = io; try await sweep(b,io.rawValue) }
-            for (word,path) in [("带分数",\CWPreferences.mixed),("工程符号",\.symbols),("逗号",\.comma)] { restart(); d.prefs[keyPath:path] = true; try await sweep(b,word); d.prefs[keyPath:path] = false }
-            for style in SciFormat.defaults where style != .standard { restart(); d.panel.digits = 3; d.panel.prefer(style); try await sweep(b,style.rawValue); d.panel.digits = 4; d.panel.prefer(.standard) }
-        }
-        restart()
         // 按了 SHIFT 再点纸上那颗，下一颗键照平常
         try await fill(.ratio,["3","1","5"]); d.perform(.shift); d.turnReport(); try test("点了换成小数，SHIFT 收起来",!d.panel.shift)
         // 复制的是眼前看到的写法
         try await fill(.ratio,["3","1","5"]); let exact = d.reportText; d.turnReport(); try test("复制走的也是小数",exact.contains("5/3") && d.reportText.contains("1.666666667") && !d.reportText.contains("5/3"))
-        restart()
+        restart(); try await carried()
+    }
+    /// 结果页上点一个数接着算：页上写成什么样，回到计算那一屏还是什么样，数本身不动
+    static func carried() async throws {
+        func run() async throws { d.settle(); d.run(); try await finish(); guard d.panel.page == .result else { throw Problem(description:"没算出来 \(d.panel.form.tool.rawValue)：\(d.panel.error ?? "")") } }
+        func exact(_ s: String) -> Bool { s.contains { "/√π".contains($0) } }
+        typealias Way = (String,() -> Void)
+        let ways: [Way] = [("照默认",{}),("Fix 2",{ d.panel.digits = 2; d.panel.prefer(.fixed) }),("Sci 3",{ d.panel.digits = 3; d.panel.prefer(.scientific) }),("Norm 2",{ d.prefs.norm2 = true; d.panel.prefer(.standard) }),
+            ("工程计数",{ d.panel.prefer(.engineering) }),("默认写小数",{ d.panel.prefer(.decimal) }),("工程符号",{ d.prefs.symbols = true }),("带分数",{ d.prefs.mixed = true }),("工程符号加带分数",{ d.prefs.symbols = true; d.prefs.mixed = true }),("逗号",{ d.prefs.comma = true }),
+            ("数学进小数出",{ d.prefs.io = .mathDecimal }),("单行",{ d.prefs.io = .line }),("单行小数",{ d.prefs.io = .lineDecimal })]
+        var odd = [String](), seen = 0, same = 0
+        func look(_ name: String) {
+            let old = (d.panel,d.prefs,d.c)
+            for (way,set) in ways { for turns in 0...2 {
+                d.panel = old.0; d.prefs = old.1; d.c = old.2; set(); d.applySettings(); for _ in 0..<turns { d.turnReport() }
+                let page = (d.panel,d.c,d.panel.report.rows)
+                for (r,row) in page.2.enumerated() { for (c,e) in row.enumerated() where e.number != nil {
+                    d.panel = page.0; d.c = page.1; let v = e.number!, was = d.shown(e); d.carry(e); seen += 1
+                    let now = d.output ?? "", at = "\(name) \(way) 换 \(turns) 次，第 \(r+1) 行第 \(c+1) 个：页上 \(was)，点回去 \(now)", standard = d.panel.preferred == .standard
+                    if d.c.now?.value != v { odd.append(at+"，数变了") }
+                    // 计算那一屏该怎么写，在这里另算一遍：照设置的小数、不照 Fix 那些的小数、精确值
+                    let plain = d.prefs.tokens(d.prefs.norm.label(v) ?? v.plain), ratio = v.exact?.ratio != nil
+                    let set = switch d.panel.preferred { case .standard, .decimal: plain; case .engineering: d.prefs.tokens(v.eng(0,symbol:d.prefs.symbols) ?? v.plain); default: d.prefs.tokens(d.panel.preferred.label(v,digits:d.panel.digits) ?? v.plain) }
+                    let can = v.whole || !ratio && (d.prefs.io.linear || v.shape?.pi == true && abs(v.d) >= 1e6) ? nil : ratio ? v.cwRatio(mixed:d.prefs.mixed) : v.cwExact.map(d.prefs.tokens)
+                    if now == was { same += 1 }
+                    switch e.display {
+                    case .verification:                                      // 写的是 True，不是数，照设置
+                        let usual = !standard || d.prefs.io.decimal ? set : d.prefs.symbols && !(ratio && !v.whole && d.prefs.mixed) ? d.prefs.tokens(v.eng(0,symbol:true) ?? v.plain) : can ?? plain
+                        if now != usual { odd.append(at+"，该写 \(usual)") }
+                    case .norm1:                                             // 规定写 Norm 1，回到计算照设置，只是不变成分数
+                        let usual = standard && d.prefs.symbols && !d.prefs.io.decimal && !(ratio && !v.whole && d.prefs.mixed) ? d.prefs.tokens(v.eng(0,symbol:true) ?? v.plain) : set
+                        if now != usual { odd.append(at+"，该写 \(usual)") }
+                    default:                                                 // 跟页上一样。写不下的精确值写十位小数；比 0.01 小的、太大的小数照 Norm 写
+                        if now != was && (exact(was) ? can != nil || now != plain : !standard && d.panel.preferred != .decimal || now != plain || abs(v.d) >= 0.01 && abs(v.d) < 1e10) { odd.append(at) }
+                    }
+                    // 接着按「转换」：头一下换成另一种写法，再一下回到刚才那样
+                    guard let can else { continue }
+                    let scaled = !exact(now) && standard && d.prefs.symbols && now != plain                                        // 露着工程符号的：先去掉符号，再换精确值
+                    d.flipOutput(); let one = d.output ?? ""; d.flipOutput(); let two = d.output ?? ""
+                    if scaled ? one != plain || two != can : one != (exact(now) ? set : can) || two != now { odd.append(at+"，转换一下 \(one)，再一下 \(two)") }
+                } }
+            } }
+            d.panel = old.0; d.prefs = old.1; d.c = old.2
+        }
+        for tool in SciTool.allCases where ![.define,.sheet].contains(tool) { restart(); form(tool); d.toggleExample(); d.settle(); d.run(); try await finish(); if d.panel.page == .result { look(tool.rawValue+"的例子") } }
+        for line in ["x/3","sqrt(x)","pi*x","x/7+sqrt(2)","1000*x/3","sin(x)","x/1000","x/100000","1+x/100000"] { restart(); form(.table); for (name,v) in ["起点":"1","终点":"3","步长":"1"] { d.panel.form.entries[d.panel.form.fields.first { $0.name == name }!.id] = v }; d.panel.form.entries["line0"] = line; try await run(); look("函数表 "+line) }
+        restart(); form(.table); for (id,i) in [("series",1),("verify",1)] { if let n = d.panel.form.layout.choices.firstIndex(where:{ $0.id == id }) { d.panel.form.choose(n,i) } }
+        for (id,v) in ["line0":"x/3","tableX":"1,2,3000","verifyF":"1/3,2/3,1000"] { d.panel.form.entries[id] = v }
+        try await run(); try test("核对的格子写着 True",d.panel.report.rows.joined().contains { $0.display == .verification && $0.number != nil }); look("函数表核对")
+        for (f,g) in [("1/2","pi/1000"),("x/3","x/100000000"),("sqrt(x)","1/1000")] { restart(); form(.table); for (name,v) in ["起点":"1","终点":"3","步长":"1"] { d.panel.form.entries[d.panel.form.fields.first { $0.name == name }!.id] = v }; d.panel.form.entries["line0"] = f; d.panel.form.entries["line1"] = g; try await run(); try test("两列函数表",d.panel.report.rows[0].count == 3); look("函数表 \(f) 和 \(g)") }
+        for text in ["2+2","1000"] { restart(); form(.base); d.panel.form.edit(text); try await run(); look("进制 "+text) }
+        for text in ["1/2+i","1/2-sqrt(3)*i","(sqrt(2)+sqrt(3))*i","pi+i/3","100001/100000+i/3"] { restart(); form(.complex); d.panel.form.edit(text); try await run(); look("复数 "+text) }
+        for v in [["3","1","5"],["2","1","1"],["1","pi","1"],["1","sqrt(2)+sqrt(3)","1"],["7","1","1"],["1","1/250","1"],["1","7/3000","1"],["3","1000000","1"],["1","297*sqrt(111)","1"],["1","1/100000000","1"],["1","100001/100000","1"],["1","sqrt(2)+sqrt(3)+sqrt(5)","1"],["1","1/3+sqrt(2)","1"],["1","-7/4","1"],["1","ln(2)","1"],["1","10^12","1"],["1","10^(-12)","1"]] { restart(); form(.ratio); for (i,x) in v.enumerated() { d.panel.form.entries[d.panel.form.fields[i].id] = x }; try await run(); look("比例 \(v)") }
+        for (text,guess) in [("2x-1","1"),("3x-1","1"),("x^2-2","1"),("x-7","1"),("1000x-1","1")] { restart(); form(.solver); d.panel.form.entries[d.panel.form.fields[0].id] = text+"=0"; d.panel.form.entries[d.panel.form.fields[1].id] = guess; try await run(); look("求解 "+text) }
+        // 按了 SHIFT 再点纸上的键，SHIFT 收起来
+        restart(); form(.polynomial); for (i,x) in ["2","3","4"].enumerated() { d.panel.form.entries[d.panel.form.fields[i].id] = x }; try await run(); d.perform(.shift); try test("SHIFT 亮着",d.panel.shift); d.panel.showRoots(polar:true); try test("切极坐标，SHIFT 收起来",!d.panel.shift)
+        d.perform(.shift); d.turnReport(); try test("换成小数，SHIFT 收起来",!d.panel.shift)
+        restart(); print("点回去的数看了 \(seen) 个，一字不差的 \(same) 个，不该不一样的 \(odd.count) 个"); odd.prefix(200).forEach { print("  "+$0) }
+        try test("点回去的数写法都一样",odd.isEmpty && seen > 2000)
     }
 }

@@ -236,7 +236,7 @@ private struct SciCell: View {
         flow {
             Text(desk.tr(field.name)).font(Ink.font((single ? 14 : 12)*u,nil,.medium)).foregroundStyle(on ? Ink.pen : Ink.grey)
                 .lineLimit(1).minimumScaleFactor(0.72).layoutPriority(1)
-            InkCaret(ink:ink,row:row,spot:value == nil ? pen?.spot : nil,aim:aim,calm:false)
+            InkCaret(ink:ink,row:row,spot:fixed ? nil : pen?.spot,aim:aim,calm:false)
                 .onGeometryChange(for:CGPoint.self) { $0.frame(in:.named(CellInk.space)).origin } action: { corner = $0 }      // 挪过的那一截已经算在里面
                 .modifier(Peek(push:push,over:over,room:room))
                 .foregroundStyle(on ? Ink.pen : Ink.black)

@@ -168,7 +168,7 @@ struct InkTouch: ViewModifier {
         shift = CGSize(width: inView.x - p.x, height: inView.y - p.y); wide = CGSize(width: global.x - p.x, height: global.y - p.y)
         switch g.state {
         case .began:
-            finger = p; start = p; since = .now; slid = false; done = false; low = false
+            finger = p; start = p; since = .now; slid = false; done = false; low = false; first = nil
             guard let t = touch, let ink = t.ink else {                  // 没有光标可拖：有单子马上弹；没有的跟点一下一样，松手才算，滑开了、给打断了都不算
                 if touch?.menu().isEmpty == false { done = true; settle(offer: true, global: global) }
                 return

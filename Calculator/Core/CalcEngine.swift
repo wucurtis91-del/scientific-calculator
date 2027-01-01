@@ -590,7 +590,7 @@ struct Calculator: Sendable {
         if k == .back, !word.isEmpty { word.removeLast(); return }       // 键盘上敲了一半的字，先撤它
         // 点进来的 E 就是那一列、那个变量，自己按的 ×10ˣ 就是乘十的几次方：跟以前敲出来的样子一样，也不照那次的认
         let was = line
-        defer { if [.variable("E"), .word("E"), .scientific].contains(k) { forget(from: was) } }
+        defer { if [.variable("E"), .word("E"), .scientific, .call(.ten)].contains(k) { forget(from: was) } }
         if k == .back, let s = signed.last(where: { $0.now.same(line) }) { line = s.line; soft = s.soft; return }
         bracket = nil
         finish(); soft = []; lead = ""

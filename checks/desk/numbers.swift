@@ -154,6 +154,11 @@ extension KeyProof {
         try test("清掉以后自己按 ×10ˣ 再退格，得 \(d.writing.text)",d.writing.text == "=A11")
         d.write(.clear); for ch in "=A1E-" { d.write(typed:String(ch)) }; d.write(.clear); for ch in "=A1" { d.write(typed:String(ch)) }; d.write(.scientific); d.write(typed:"-"); d.write(.back); d.write(typed:"1"); d.settle()
         try test("清掉以后自己按 ×10ˣ、负号，再退格，得 \(d.writing.text)",near(try? SciSheet(d.panel.form.entries,.init(angle:.degree,memory:d.c.memory,ans:nil)).values()["B1"]?.d,30))
+        // E 后面的正负号变成的十的几次方删掉了，再从目录里插一个 10ˣ：退掉的是这个 10ˣ，不翻出原来那一列 E
+        for key in [true,false] { for sign in ["+","-"] { for after in ["","2"] {
+            func line(_ keys: [CalcKey]) -> String { restart(); form(.sheet); d.c.scientificKey = key; d.pick(1); for ch in "=A1E"+sign { d.write(typed:String(ch)) }; for k in keys { d.write(k) }; for ch in after { d.write(typed:String(ch)) }; d.settle(); return d.writing.text }
+            let got = line([.right,.back,.call(.ten),.back]), want = line([.right,.back]); try test("=A1E\(sign) \(key)，删掉再插 10ˣ、退掉，接着敲「\(after)」得 \(got)，应 \(want)",got == want && !got.contains("E"))
+        } } }
         d.c.scientificKey = true
         // 函数里 x( 后面还有别的，x 是自变量；括号里只有十的几次方，x 是乘号
         for (text,at,want) in [("2x(10²−x²)",3.0,546.0),("2x(10^2+1)",3,606),("6.02x(10^2)",3,602),("6.02x(10²)",3,602),("6.02x10^2x",3,1806),("2 x 10^(2+1)",3,2000),("2x10^((2)+1)",3,2000),("2 x (10^(2+1))",3,2000),("2x(10^((2)+1))",3,2000),("2x(10^(((2)+1)))",3,2000),("2x(10^((((2)+1))))",3,2000),("2x(10^((2)+1)+1)",3,6006)] {

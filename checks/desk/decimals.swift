@@ -143,6 +143,11 @@ extension KeyProof {
         for text in ["1/2+i","1/2-sqrt(3)*i","(sqrt(2)+sqrt(3))*i","pi+i/3","100001/100000+i/3"] { restart(); form(.complex); d.panel.form.edit(text); try await run(); look("复数 "+text) }
         for v in [["3","1","5"],["2","1","1"],["1","pi","1"],["1","sqrt(2)+sqrt(3)","1"],["7","1","1"],["1","1/250","1"],["1","7/3000","1"],["3","1000000","1"],["1","297*sqrt(111)","1"],["1","1/100000000","1"],["1","100001/100000","1"],["1","sqrt(2)+sqrt(3)+sqrt(5)","1"],["1","1/3+sqrt(2)","1"],["1","-7/4","1"],["1","ln(2)","1"],["1","10^12","1"],["1","10^(-12)","1"]] { restart(); form(.ratio); for (i,x) in v.enumerated() { d.panel.form.entries[d.panel.form.fields[i].id] = x }; try await run(); look("比例 \(v)") }
         for (text,guess) in [("2x-1","1"),("3x-1","1"),("x^2-2","1"),("x-7","1"),("1000x-1","1")] { restart(); form(.solver); d.panel.form.entries[d.panel.form.fields[0].id] = text+"=0"; d.panel.form.entries[d.panel.form.fields[1].id] = guess; try await run(); look("求解 "+text) }
+        // 带回来的写法只管这一个数：接着算的、另起一行算的、撤消以后的，都照设置
+        func ratio() async throws { restart(); form(.ratio); for (i,x) in ["3","1","5"].enumerated() { d.panel.form.entries[d.panel.form.fields[i].id] = x }; try await run(); d.turnReport(); d.carry(d.panel.report.rows[0][1]); try expect("1.666666667") }
+        try await ratio(); say("/5="); try await finish(); try expect("1/3")
+        try await ratio(); d.press(.clear); say("1/3="); try await finish(); try expect("1/3")
+        try await ratio(); d.hear(.undo); d.press(.clear); say("2/3="); try await finish(); try expect("2/3")
         // 按了 SHIFT 再点纸上的键，SHIFT 收起来
         restart(); form(.polynomial); for (i,x) in ["2","3","4"].enumerated() { d.panel.form.entries[d.panel.form.fields[i].id] = x }; try await run(); d.perform(.shift); try test("SHIFT 亮着",d.panel.shift); d.panel.showRoots(polar:true); try test("切极坐标，SHIFT 收起来",!d.panel.shift)
         d.perform(.shift); d.turnReport(); try test("换成小数，SHIFT 收起来",!d.panel.shift)

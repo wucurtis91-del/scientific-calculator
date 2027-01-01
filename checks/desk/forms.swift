@@ -54,6 +54,22 @@ extension KeyProof {
         form(.polynomial); say("sin(30)"); try test("外接键盘敲函数名",d.panel.form.values[0] == "sin(30)")
         restart()
     }
+    /// 粘进来的 root(3,8) 是一行字。换成按键打出来的那种写法，积分号、分数线都竖着排
+    static func laid(_ row: CalcRow) -> CalcRow {
+        func parts(_ r: CalcRow) -> [CalcRow] { r.split(separator:.sign(.comma),omittingEmptySubsequences:false).map { laid(Array($0)) } }
+        return row.map { atom in
+            switch atom {
+            case .call(.nthRoot,let r): { .nroot($0[0],$0[1]) }(parts(r))
+            case .call(let f,let r) where r.contains(.sign(.comma)): .template(f,parts(r))
+            case .frac(let a,let b): .frac(laid(a),laid(b))
+            case .root(let r): .root(laid(r))
+            case .up(let r): .up(laid(r))
+            case .call(let f,let r): .call(f,laid(r))
+            default: atom
+            }
+        }
+    }
+    static func drawn(_ text: String) -> CalcRow { d.press(.clear); d.press(.clear); d.paste(text); return laid(d.c.line.row) }
     /// 点哪里光标去哪里：每一处停得下的地方，点它正中就落在它那儿；分数、根号、指数、积分里的空格也是
     static func touch() async throws {
         restart()
@@ -74,7 +90,7 @@ extension KeyProof {
         }
         // 按住拖着走：每一处都拖得到；手指滑出算式下沿、上沿，光标还在手指正上正下那一样里，不给旁边的分母、次方吸过去；往右拖光标只往右走
         for text in ["1/2+345","sqrt(1/2+345)+6","2^10+sqrt(9)+7","12+root(3,8)/45","1/(2/3+45)+x^2","mix(25,1,3)+46","integral(1/2+345,0,12)+6","sum(x+123,1,45)+6"] {
-            d.press(.clear); d.press(.clear); d.paste(text); let row = d.c.line.row
+            let row = drawn(text)
             for size in [24.0,14] {
                 let ink = CalcInk(row,size), top = ink.stops.filter { $0.spot.path.isEmpty }
                 try test("有得拖 "+text,top.count == row.count+1 && ink.stops.count > top.count)
@@ -99,13 +115,30 @@ extension KeyProof {
         }
         // 并排写着的大字那一格：手指在它哪个字的正底下、正上头，光标就在哪个字，不给旁边的上下限、分母吸过去
         for text in ["integral(123,0,5)","sum(123,1,5)","prod(123,1,5)","mix(25,1,3)"] { for size in [24.0,14] {
-            d.press(.clear); d.press(.clear); d.paste(text); let ink = CalcInk(d.c.line.row,size)
+            let ink = CalcInk(drawn(text),size)
             let own = ink.stops.filter { $0.spot.path.count == 1 && $0.spot.path[0].slot == 0 }; try test("大字那一格 "+text,own.count >= 3)
-            for s in own { for y in [-400,-ink.box.down,ink.box.up,400] { try test("\(text) 手指高 \(y)，在第 \(s.spot.at) 个字底下",ink.along(CGPoint(x:s.at.x,y:y))?.spot == s.spot) } }
+            for s in own { for y in [-400,-ink.box.down,ink.box.up,400] { try test("\(text) 手指高 \(y)，在第 \(s.spot.at) 个字底下",ink.along(CGPoint(x:s.at.x,y:y)).map { $0.spot == s.spot || abs($0.at.x-s.at.x) < 0.01 && $0.at.y == s.at.y } == true) } }      // 挨在同一点上的两处落在哪一处都行
         } }
+        // 一路往右拖，光标只往右走：出了积分的正文，不许跳回左边的上限里
+        for text in ["integral(1,0,12345)+6","sum(1,1,12345)+6","prod(x,12345,3)","mix(2,1,34567)+8","2+integral(x,0,123456)"] { for size in [24.0,14] {
+            let ink = CalcInk(drawn(text),size); try test("有得拖 "+text,ink.stops.count > 8)
+            for s in ink.stops {
+                let y = s.at.y+s.s*0.27; var last = -1.0
+                for x in stride(from:-10.0,through:ink.box.width+10,by:1) { guard let got = ink.along(CGPoint(x:x,y:y)) else { throw Problem(description:"拖着拖着光标没了") }
+                    try test("\(text) 手指在 \(s.spot) 那么高，拖到 \(x) 光标不往回跳",got.at.x >= last-0.01); last = got.at.x }
+            }
+        } }
+        // 几次根打头：拖到小字左边缘进小字里，再往左才是整个根号前面
+        for size in [24.0,14] {
+            let ink = CalcInk(drawn("root(3,8)+45"),size)
+            guard let tip = ink.stops.first(where:{ $0.spot == CalcSpot(path:[.init(i:0,slot:0)],at:0) }) else { throw Problem(description:"几次根的小字里没有停处") }
+            for off in [0.0,-1,0.5] { try test("\(size) 号拖到几次根的小字左边缘 \(off)",ink.along(CGPoint(x:tip.at.x+off,y:tip.at.y+tip.s*0.27))?.spot == tip.spot) }
+            for off in [0.0,-1,-8] { try test("\(size) 号拖到几次根左边，大字那么高 \(off)",ink.along(CGPoint(x:off,y:size*0.15))?.spot == CalcSpot(path:[],at:0)) }
+            try test("\(size) 号再往左就是最前面",ink.along(CGPoint(x:-8,y:tip.at.y+tip.s*0.27))?.spot == CalcSpot(path:[],at:0))
+        }
         // 几次根左边：点在小字那么高，进小字里；点在大字那么高，才在整个根号前面
         for size in [24.0,17,12] {
-            d.press(.clear); d.press(.clear); d.paste("root(3,8)"); let root = CalcInk(d.c.line.row,size)
+            let root = CalcInk(drawn("root(3,8)"),size)
             guard let tip = root.stops.first(where:{ $0.spot.path.first?.slot == 0 }) else { throw Problem(description:"几次根的小字里没有停处") }
             for left in [0.5,4,9] {
                 for up in [0.1,0.3,0.6] { try test("\(size) 号几次根左边 \(left) 点，小字那么高 \(up)",root.closest(CGPoint(x:tip.at.x-left,y:tip.at.y+tip.s*up))?.spot.path.first?.slot == 0) }

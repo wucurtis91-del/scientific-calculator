@@ -29,27 +29,34 @@ import SwiftUI
         while true {
             let n = level.count, row = stops.filter { $0.spot.path == level }.sorted { $0.spot.at < $1.spot.at }
             guard let first = row.first else { return closest(p) }
-            if p.x <= first.at.x { return first }                        // 拖过了最左头就是最前面。不然打头的是分数时，手指低一点只到得了分母里
+            if p.x <= first.at.x {                                       // 拖过了最左头就是最前面。不然打头的是分数时，手指低一点只到得了分母里
+                // 几次根的小字也顶着最左头：贴着边的看高低，再往左才是整个根号前面
+                let edge = p.x < first.at.x - first.s * 0.2 ? [] : stops.filter { $0.spot.path.count > n && Array($0.spot.path.prefix(n)) == level && $0.spot.path[n].i == 0 && abs($0.at.x - first.at.x) < 0.5 }
+                return Self.near(p, [first] + edge)
+            }
             let left = row.last { $0.at.x <= p.x } ?? first
             let here = stops.filter { s in
                 s.spot.path == level ? s.spot.at == left.spot.at || s.spot.at == left.spot.at + 1
                     : s.spot.path.count > n && Array(s.spot.path.prefix(n)) == level && s.spot.path[n].i == left.spot.at
             }
-            if let slot = beside(p.x, here, n, first.s) { level += [slot]; continue }
-            guard let hit = Self.near(p, here), hit.spot.path.count > n else { return Self.near(p, here) }
+            let (slot, rest) = beside(p.x, here, n, first.s)
+            if let slot { level += [slot]; continue }
+            guard let hit = Self.near(p, rest), hit.spot.path.count > n else { return Self.near(p, rest) }
             level = Array(hit.spot.path.prefix(n + 1))                  // 落在它里头的，进那一格再照样挑一遍
         }
     }
     /// 一样东西里并排着写的大字那一格（积分号右边的式子、带分数的整数）。手指在它正上正下就进它，高一点低一点也不给旁边的上下限、分母吸过去。
-    /// 分子分母是上下摞着的，不归这里管
-    private func beside(_ x: CGFloat, _ here: [Stop], _ n: Int, _ size: CGFloat) -> CalcSpot.Step? {
+    /// 手指已经到了右边那一格的，左边那几格就不算了：出了求和的正文，不许跳回左边的上限里。分子分母是上下摞着的，不归这里管
+    private func beside(_ x: CGFloat, _ here: [Stop], _ n: Int, _ size: CGFloat) -> (CalcSpot.Step?, [Stop]) {
         var span: [Int: ClosedRange<CGFloat>] = [:], big: [Int: CalcSpot.Step] = [:]
         for s in here where s.spot.path.count > n {
             let step = s.spot.path[n], old = span[step.slot] ?? s.at.x...s.at.x
             span[step.slot] = min(old.lowerBound, s.at.x)...max(old.upperBound, s.at.x)
             if s.spot.path.count == n + 1, s.s >= size - 0.01 { big[step.slot] = step }
         }
-        return big.values.first { b in span[b.slot]!.contains(x) && span.allSatisfy { $0.key == b.slot || !$0.value.overlaps(span[b.slot]!) } }
+        let own = big.values.first { b in span[b.slot]!.contains(x) && span.allSatisfy { $0.key == b.slot || !$0.value.overlaps(span[b.slot]!) } }
+        let gone = Set(span.filter { a in span.contains { $0.value.lowerBound > a.value.upperBound && x >= $0.value.lowerBound } }.keys)
+        return (own, gone.isEmpty ? here : here.filter { $0.spot.path.count > n ? !gone.contains($0.spot.path[n].slot) : $0.at.x > x })      // 这样东西前面的那一处也过了
     }
     private static func line(_ r: CalcRow, _ path: [CalcSpot.Step], _ s: CGFloat, _ log: Log) -> MathBox {
         func stop(_ i: Int) -> MathBox { MathBox(draw: { _, o in if log.on { log.got.append(Stop(spot: CalcSpot(path: path, at: i), at: o, s: s)) } }) }

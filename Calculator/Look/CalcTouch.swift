@@ -182,14 +182,10 @@ struct InkTouch: ViewModifier {
             }
             look()
         case .changed where !done:
-            finger = p
-            turn()
-            let far = hypot(p.x - start.x, p.y - start.y)
-            if far > 8 || far > 4 && touch?.aim.held?.spot != first { slid = true }      // 格子里的字小，挪一个字也就五六点
-            look(); if slid { stroll() }
-        case .ended where !done && touch?.ink == nil: if !slid { settle(offer: false, global: global) }
+            finger = p; turn(); slide(); look(); if slid { stroll() }
         case .ended where !done:
-            finger = p; turn(); settle(offer: !slid && since.timeIntervalSinceNow < -0.2, global: global)     // 点得慢了一点不算要单子
+            finger = p; turn(); slide()                                  // 抬手前最后那一下也可能挪了
+            if touch?.ink == nil { if !slid { settle(offer: false, global: global) } } else { settle(offer: !slid && since.timeIntervalSinceNow < -0.2, global: global) }     // 点得慢了一点不算要单子
         case .cancelled, .failed: drop()
         default: break
         }
@@ -202,6 +198,11 @@ struct InkTouch: ViewModifier {
         if InkTouch.lands(stop, live: t.live, rows) { t.place(stop?.spot) }
         drop()
         CalcPop.now.grow(from: spot.offsetBy(dx: global.x - finger.x, dy: global.y - finger.y), rows)
+    }
+    /// 滑动了没有。格子里的字小，挪一个字也就五六点
+    private func slide() {
+        let far = hypot(finger.x - start.x, finger.y - start.y)
+        if far > 8 || far > 4 && touch?.aim.held?.spot != first { slid = true }
     }
     /// 手底下的东西换了、不见了：光标放回原处，再松手也不算
     func forget() { done = true; drop() }

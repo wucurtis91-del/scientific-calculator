@@ -49,10 +49,10 @@ struct PadPaper: View {
                 VStack(alignment:.trailing,spacing:2*u) {
                     if let say = c.say {
                         Text(desk.tr(say)).font(Ink.font(17*u)).fixedSize(horizontal:false,vertical:true)
-                            .frame(maxWidth:.infinity,alignment:.leading).allowsHitTesting(false)      // 按在字上也算按在空白处
+                            .frame(maxWidth:.infinity,alignment:.leading).contentShape(.rect).contextMenu { menu }      // 光标还在出错的地方，不动它
                     } else if c.now != nil { answer(c,f,room); beside(c) }
                     else if !c.word.isEmpty {                            // 键盘敲了一半的 si，也显示出来
-                        Text(c.word).font(Ink.font(18*u,Ink.exam)).foregroundStyle(Ink.grey).frame(maxWidth:.infinity,alignment:.leading).allowsHitTesting(false)
+                        Text(c.word).font(Ink.font(18*u,Ink.exam)).foregroundStyle(Ink.grey).frame(maxWidth:.infinity,alignment:.leading).contentShape(.rect).contextMenu { menu }
                     }
                 }.frame(maxWidth:.infinity,minHeight:f.foot,alignment:.topTrailing)
                     .animation(still ? nil : Moves.fade(0.11),value:desk.output)

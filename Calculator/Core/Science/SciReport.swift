@@ -60,7 +60,7 @@ struct SciEntry: Sendable {
     /// 精确写法和小数不是同一串字的那几个数。验证的结论、规定写 Norm 1 的不算
     var exacts: [CalcValue] {
         guard display != .verification, display != .norm1 else { return [] }
-        return (number.map { [$0] } ?? phrase?.numbers ?? []).filter { $0.shape != nil && !$0.whole || $0.cwSurds != nil }
+        return (number.map { [$0] } ?? phrase?.numbers ?? []).filter { $0.hasExact && !$0.whole }
     }
     static func numeric(_ x: Double) throws -> Self { try .init(.scalar(x)) }
 }

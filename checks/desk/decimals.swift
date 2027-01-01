@@ -85,6 +85,12 @@ extension KeyProof {
             d.padSend(k); try test("\(k) 换回来 \(texts())",texts()[0][1] == "5/3" && d.panel.page == .result) }
         try test("写着分数，≈ 亮着",d.padTakes(.approximate)); d.padSend(.approximate); try test("≈ 换成小数 \(texts())",texts()[0][1] == "1.666666667" && !d.padTakes(.approximate)); d.padSend(.approximate); try test("再按不换回去",texts()[0][1] == "1.666666667")
         try await fill(.ratio,["1","2","4"]); try test("得整数 \(texts())，没有可换的",d.turnKey == nil && ![CWAction.page(.format),.key(.flip),.approximate].contains { d.padTakes($0) })
+        // 点一个数接着算：结果页上是什么写法，回到计算那一屏还是什么写法
+        func carried(_ name: String,_ r: Int,_ c: Int) throws { let seen = texts()[r][c], v = d.panel.report.rows[r][c]; d.receive(v.number!,v.display); try test("\(name)：结果页写 \(seen)，点回去写 \(d.output ?? "")",d.output == seen && d.c.now?.value.d == v.number?.d) }
+        for turns in 0...2 { restart(); form(.table); for (name,v) in ["起点":"1","终点":"3","步长":"1"] { d.panel.form.entries[d.panel.form.fields.first { $0.name == name }!.id] = v }; d.panel.form.entries["line0"] = "x/3"; try await run(); try test("函数表第一行是 1/3",d.panel.report.rows[0][1].number?.exactly == "1/3"); for _ in 0..<turns { d.turnReport() }; try carried("函数表换 \(turns) 次",0,1) }
+        for turns in 0...2 { restart(); form(.complex); d.panel.form.edit("1/2+i"); try await run(); d.panel.digits = 2; d.panel.prefer(.fixed); for _ in 0..<turns { d.turnReport() }; let i = d.panel.report.rows.firstIndex { $0[0].text.hasPrefix("arg") }!; try carried("Fix 2 的辐角，换 \(turns) 次",i,1); d.panel.digits = 4; d.panel.prefer(.standard) }
+        // 按了 SHIFT 再点纸上那颗，下一颗键照平常
+        try await fill(.ratio,["3","1","5"]); d.perform(.shift); d.turnReport(); try test("点了换成小数，SHIFT 收起来",!d.panel.shift)
         // 复制的是眼前看到的写法
         try await fill(.ratio,["3","1","5"]); let exact = d.reportText; d.turnReport(); try test("复制走的也是小数",exact.contains("5/3") && d.reportText.contains("1.666666667") && !d.reportText.contains("5/3"))
         restart()

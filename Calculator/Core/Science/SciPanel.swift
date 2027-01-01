@@ -226,7 +226,7 @@ struct SciPanel: Sendable {
         for (i,root) in report.equationRoots {
             report.rows[i][1] = SciEntry(root.phrase(polar:polar))
         }
-        report.polarRoots = polar
+        report.polarRoots = polar; shift = false
     }
     func storeRoot(_ row: Int, in name: String, calc: inout Calculator) throws {
         guard page == .result, let root = report.equationRoots[row] else { throw CalcWoe(say:"还没有上一次的结果。") }

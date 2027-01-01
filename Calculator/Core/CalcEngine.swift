@@ -1943,6 +1943,8 @@ extension CalcValue {
         if let s = shape, s.n > 1, s.a == 0, s.b.magnitude >= 100 || s.n >= 1000 || s.d >= 100 { return nil }
         return exactly
     }
+    /// 有精确写法，不是只有近似值
+    var hasExact: Bool { shape != nil || cwSurds != nil }
     /// 精确值就是个整数：没有另一种写法，来回切的那颗键不管用
     var whole: Bool { shape.map { $0.b == 0 && $0.d == 1 } ?? false }
     /// 小数：10 位有效数字，末尾的 0 不写。太大太小的写成 a × 10 的几次方

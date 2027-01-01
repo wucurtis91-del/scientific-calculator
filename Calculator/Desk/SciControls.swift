@@ -84,9 +84,11 @@ import SwiftUI
         } else if c.canUndo { c.undo(); panel.basic() }
         else { panel.error = "没有可撤消的输入。" }
     }
-    func receive(_ number: CalcValue) {
+    /// display：点的那一格平常怎么写
+    func receive(_ number: CalcValue,_ display: SciEntry.Display = .preference) {
         if calculation != nil || operation != nil { stop() }             // 「再算一次」还没掷完就点了旧的，那一次不要了
-        let turned = panel.turned                                        // 点的是换过写法的数，亮出来还照那个写法
+        // 结果页上写的是小数，亮出来还是小数；换成了分数的还是分数。没有精确写法的数只有一种写法，位数照设置
+        let turned = !number.hasExact ? nil : panel.turned ?? (display == .decimal && plainStyle ? .decimal : nil)
         undo = c; panel.basic(); freshLine()
         let left = c.line.here.prefix(c.line.spot.at).last
         let unfinished = !c.line.spot.path.isEmpty || left?.op == true || left?.is(.open) == true
@@ -163,9 +165,11 @@ import SwiftUI
         }
     }
 
+    /// 设置里没有另外挑过怎么写数
+    private var plainStyle: Bool { panel.preferred == .standard && !prefs.io.decimal && !prefs.symbols && !prefs.mixed }
     /// 照设置里的默认写法
     private func usual(_ v: CalcValue,_ display: SciEntry.Display) -> String {
-        if panel.preferred == .standard && !prefs.io.decimal && !prefs.symbols && !prefs.mixed {
+        if plainStyle {
             return prefs.tokens(display == .decimal ? v.plain : v.label)
         }
         return Calculator.Past(row:[],value:v).rendered(style:panel.preferred,options:prefs,digits:panel.digits)
@@ -192,6 +196,7 @@ import SwiftUI
     func turnReport() {
         guard panel.page == .result, turnKey != nil else { return }
         let plain = usualDecimal, to = !decimals
+        panel.shift = false
         // 默认就一半写分数、一半写小数的（√2+√3 默认写小数），换成精确值要全换过来
         panel.turned = to ? plain ? nil : .decimal : !plain && spots.allSatisfy { usual($0.0,$0.1) == precise($0.0) } ? nil : .exact
         tapped()
@@ -199,10 +204,9 @@ import SwiftUI
     func shown(_ entry: SciEntry) -> String {
         if entry.display == .norm1 { return prefs.tokens(entry.text) }
         guard entry.display != .verification else { return tr(entry.text) }
-        func turns(_ v: CalcValue) -> Bool { v.shape != nil || v.cwSurds != nil }
         func write(_ v: CalcValue) -> String {
             // 只有近似值的没有另一种写法，位数照设置，不跟着变。解集的两头要写成一路的，不然 1/4 < x < 0.250001 会写成 1/4 < x < 0
-            guard turns(v) else { return panel.turned != nil && entry.phrase?.apart == true ? prefs.tokens(v.plain) : usual(v,entry.display) }
+            guard v.hasExact else { return panel.turned != nil && entry.phrase?.apart == true ? prefs.tokens(v.plain) : usual(v,entry.display) }
             return switch panel.turned {
             case .decimal: prefs.tokens(v.plain)
             case .exact: precise(v)
@@ -214,7 +218,7 @@ import SwiftUI
         // 解集的两头不一样，写出来却成了同一个数的，小数多写几位
         guard p.blurs(write) else { return tr(p.text(write)) }
         let places = p.places, plain = decimals
-        return tr(p.text { !plain && turns($0) ? precise($0) : prefs.tokens($0.plain(places)) })
+        return tr(p.text { !plain && $0.hasExact ? precise($0) : prefs.tokens($0.plain(places)) })
     }
     var reportText: String {
         ([panel.report.header.map(tr)] + panel.report.rows.map { $0.map(shown) }).filter { !$0.isEmpty }

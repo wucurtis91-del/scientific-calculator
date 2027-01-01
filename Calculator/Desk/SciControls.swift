@@ -88,7 +88,7 @@ import SwiftUI
     func receive(_ number: CalcValue,_ display: SciEntry.Display = .preference) {
         if calculation != nil || operation != nil { stop() }             // 「再算一次」还没掷完就点了旧的，那一次不要了
         // 结果页上写的是小数，亮出来还是小数；换成了分数的还是分数。没有精确写法的数只有一种写法，位数照设置
-        let turned = !number.hasExact ? nil : panel.turned ?? (display == .decimal && plainStyle ? .decimal : nil)
+        let turned = !number.hasExact ? nil : panel.turned ?? (plainStyle && usual(number,display) != precise(number) ? .decimal : nil)
         undo = c; panel.basic(); freshLine()
         let left = c.line.here.prefix(c.line.spot.at).last
         let unfinished = !c.line.spot.path.isEmpty || left?.op == true || left?.is(.open) == true

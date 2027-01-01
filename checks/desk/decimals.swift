@@ -86,9 +86,27 @@ extension KeyProof {
         try test("写着分数，≈ 亮着",d.padTakes(.approximate)); d.padSend(.approximate); try test("≈ 换成小数 \(texts())",texts()[0][1] == "1.666666667" && !d.padTakes(.approximate)); d.padSend(.approximate); try test("再按不换回去",texts()[0][1] == "1.666666667")
         try await fill(.ratio,["1","2","4"]); try test("得整数 \(texts())，没有可换的",d.turnKey == nil && ![CWAction.page(.format),.key(.flip),.approximate].contains { d.padTakes($0) })
         // 点一个数接着算：结果页上是什么写法，回到计算那一屏还是什么写法
-        func carried(_ name: String,_ r: Int,_ c: Int) throws { let seen = texts()[r][c], v = d.panel.report.rows[r][c]; d.receive(v.number!,v.display); try test("\(name)：结果页写 \(seen)，点回去写 \(d.output ?? "")",d.output == seen && d.c.now?.value.d == v.number?.d) }
+        func flat(_ s: String) -> String { s.replacingOccurrences(of:" ",with:"").replacingOccurrences(of:"×10^",with:"×10").map { c in "⁰¹²³⁴⁵⁶⁷⁸⁹".firstIndex(of:c).map { String("⁰¹²³⁴⁵⁶⁷⁸⁹".distance(from:"⁰¹²³⁴⁵⁶⁷⁸⁹".startIndex,to:$0)) } ?? (c == "⁻" ? "−" : String(c)) }.joined() }      // 1×10^12 和 1 × 10¹² 是一回事
+        func carried(_ name: String,_ r: Int,_ c: Int) throws { let seen = texts()[r][c], v = d.panel.report.rows[r][c]; d.receive(v.number!,v.display); try test("\(name)：结果页写 \(seen)，点回去写 \(d.output ?? "")",d.output.map(flat) == flat(seen) && d.c.now?.value.d == v.number?.d) }
         for turns in 0...2 { restart(); form(.table); for (name,v) in ["起点":"1","终点":"3","步长":"1"] { d.panel.form.entries[d.panel.form.fields.first { $0.name == name }!.id] = v }; d.panel.form.entries["line0"] = "x/3"; try await run(); try test("函数表第一行是 1/3",d.panel.report.rows[0][1].number?.exactly == "1/3"); for _ in 0..<turns { d.turnReport() }; try carried("函数表换 \(turns) 次",0,1) }
         for turns in 0...2 { restart(); form(.complex); d.panel.form.edit("1/2+i"); try await run(); d.panel.digits = 2; d.panel.prefer(.fixed); for _ in 0..<turns { d.turnReport() }; let i = d.panel.report.rows.firstIndex { $0[0].text.hasPrefix("arg") }!; try carried("Fix 2 的辐角，换 \(turns) 次",i,1); d.panel.digits = 4; d.panel.prefer(.standard) }
+        // 各种数、各种默认写法、换几次，都一样：看见什么，点回去就是什么
+        func sweep(_ b: String,_ name: String) async throws {
+            for turns in 0...2 {
+                form(.ratio); for (i,v) in ["1",b,"1"].enumerated() { d.panel.form.entries[d.panel.form.fields[i].id] = v }; try await run()
+                for _ in 0..<turns { d.turnReport() }; try carried("\(name)，1 : \(b)，换 \(turns) 次",0,1)
+            }
+        }
+        // 求解器的解，写的是它自己那一种小数
+        for (text,guess) in [("2x-1","1"),("x^2-2","1"),("3x-1","1"),("x-7","1")] { for turns in 0...1 { restart(); form(.solver); d.panel.form.entries[d.panel.form.fields[0].id] = text+"=0"; d.panel.form.entries[d.panel.form.fields[1].id] = guess; try await run(); for _ in 0..<turns { d.turnReport() }; try carried("求解 \(text)，换 \(turns) 次",0,1) } }
+        for b in ["3","5/3","-7/4","√2","√2+√3","√3-√2","(√2+√3)/2","(1+√5)/2","3√2/4","π","2π/3","π+1","√2+√3+√5","1/3+√2","ln(2)","10^12","10^-12","0.1","123456/7"] {
+            restart(); try await sweep(b,"平常")
+            // 一行写的时候，主屏的根号和 π 本来就只写小数
+            for io in [CWIO.mathDecimal,.line,.lineDecimal] where !io.linear || !b.contains { "√π".contains($0) } { restart(); d.prefs.io = io; try await sweep(b,io.rawValue) }
+            for (word,path) in [("带分数",\CWPreferences.mixed),("工程符号",\.symbols),("逗号",\.comma)] { restart(); d.prefs[keyPath:path] = true; try await sweep(b,word); d.prefs[keyPath:path] = false }
+            for style in SciFormat.defaults where style != .standard { restart(); d.panel.digits = 3; d.panel.prefer(style); try await sweep(b,style.rawValue); d.panel.digits = 4; d.panel.prefer(.standard) }
+        }
+        restart()
         // 按了 SHIFT 再点纸上那颗，下一颗键照平常
         try await fill(.ratio,["3","1","5"]); d.perform(.shift); d.turnReport(); try test("点了换成小数，SHIFT 收起来",!d.panel.shift)
         // 复制的是眼前看到的写法

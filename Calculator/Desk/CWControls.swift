@@ -274,7 +274,7 @@ import SwiftUI
                     c.memory.functions = [:]; c.memory.definitions = [:]
                     panel.invalidateDefinitions()
                 }
-                c.clearWorkspace(); panel.clearReplays(); c.overwrite = false; undo = nil; prefs.io = mode
+                c.clearWorkspace(); panel.clearReplays(); c.overwrite = false; undo = nil; prefs.io = mode; panel.turned = nil
                 if panel.preferred == .decimal {
                     panel.prefer(.standard); CalcDesk.defaults?.set(SciFormat.standard.rawValue,forKey:"calc.output")
                 }
@@ -298,6 +298,7 @@ import SwiftUI
         case .layout(let isII): menuKeys = false; prefs.second = isII; go(.keys)
         case .setting(let flag,let value):
             prefs[keyPath:flag.path] = value
+            if flag == .symbols || flag == .mixed { panel.turned = nil }
             if flag == .polar, panel.filling { panel.form.setPolar(value) }      // 底下开着的那张表也跟着改
             back()
         default: break

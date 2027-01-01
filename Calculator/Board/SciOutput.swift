@@ -3,14 +3,14 @@ import SwiftUI
 /// 保留原始数值，点中数字时直接传回计算器，避免用显示精度再算一遍。
 struct SciOutput: View {
     let desk: CalcDesk, wide: CGFloat, high: CGFloat, u: CGFloat
-    var bare = false                                                     // 旁边一直有整套键的，底下不再摆返回那两颗
+    var bare = false                                                     // 旁边一直有整套键的，底下不再摆返回那两颗，只留换写法、再算一次
     private var report: SciReport { desk.panel.report }
     private var again: Bool { [.dice,.coin,.random].contains(desk.panel.form.tool) }
     private var reuse: Bool { report.rows.contains { $0.contains { $0.number != nil } } }
     @State private var kept: String?                                     // 复制走的是哪一份，再掷一次骰子就不算复制过
     private var copied: Bool { kept != nil && kept == desk.reportText }
     var body: some View {
-        let rows = report.rows                                           // 按 ON 会当场清掉结果，退场那几帧还在照下标取，得拿着这一份
+        let rows = report.rows, turn = desk.turnKey                      // 按 ON 会当场清掉结果，退场那几帧还在照下标取，得拿着这一份
         return VStack(spacing:5*u) {
             VStack(alignment:.leading,spacing:0) {
                 if desk.panel.supportsReplay { replayBar }
@@ -55,17 +55,20 @@ struct SciOutput: View {
                     }.firstClick().accessibilityLabel(desk.tr(copied ? "已复制" : "复制结果")).help(desk.tr("复制结果"))
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity).background(Ink.sheet).clipShape(.rect(cornerRadius:14*u))
-            if !bare || again {
+            if !bare || again || turn != nil {
                 HStack(spacing:0) {
-                    Button { desk.back() } label: { Text(desk.tr("返回修改")) }.buttonStyle(CalcCap(key:.clear,u:u)).firstClick()
-                    if again {
-                        Button { desk.run(inPlace:true) } label: { Text(desk.tr("再算一次")) }.buttonStyle(CalcCap(key:.equals,u:u)).firstClick()
-                    } else {
-                        Button { desk.go(.keys) } label: { Text(desk.tr("回到计算")) }.buttonStyle(CalcCap(key:.add,u:u)).firstClick()
-                    }
+                    if !bare || again { key("返回修改",.clear) { desk.back() } }
+                    if let turn { key(turn,.add) { desk.turnReport() } }
+                    if again { key("再算一次",.equals) { desk.run(inPlace:true) } }
+                    else if !bare { key("回到计算",.add) { desk.go(.keys) } }
                 }.font(Ink.font(15*u,nil,.medium)).frame(height:46*u)
             }
         }
+    }
+    private func key(_ name: String,_ k: CalcKey,_ action: @escaping () -> Void) -> some View {
+        Button(action:action) {
+            Text(desk.tr(name)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8).padding(.horizontal,6*u)
+        }.buttonStyle(CalcCap(key:k,u:u)).firstClick()
     }
     /// 翻看旧结果时直接显示原式。长算式可横向滚动，方向键始终可见。
     private func replayKey(_ icon: String,_ label: String,enabled: Bool = true,_ action: @escaping () -> Void) -> some View {
@@ -151,7 +154,7 @@ struct SciOutput: View {
                 }
         } else {
             let text = desk.panel.form.tool == .base && entry.text.count == 32
-                ? SciBase.groupBits(entry.text) : desk.tr(entry.text)
+                ? SciBase.groupBits(entry.text) : desk.shown(entry)
             Text(text).font(Ink.font((full ? 17 : 15)*u)).monospacedDigit().multilineTextAlignment(.trailing)
                 .fixedSize(horizontal:!full,vertical:true).textSelection(.enabled)
         }

@@ -85,12 +85,11 @@ extension CalcComplex {
         guard imaginary.d == 0, theta.imaginary.d == 0 else { throw CalcWoe(say:"模和角都要用实数。") }
         return try .init(polar:.init(radius:real,angle:theta.real,unit:env.angle))
     }
-    var label: String {
-        if imaginary.d == 0 { return real.label }
-        let absImag = imaginary.d < 0 ? imaginary.negated : imaginary
-        var coefficient = absImag.d == 1 ? "" : absImag.label
-        if let shape = absImag.shape, shape.a != 0, shape.b != 0 { coefficient = "("+coefficient+")" }
-        if real.d == 0 { return (imaginary.d < 0 ? "−" : "")+coefficient+"i" }
-        return real.label+(imaginary.d < 0 ? " − " : " + ")+coefficient+"i"
+    var phrase: SciPhrase {
+        if imaginary.d == 0 { return .init([.number(real)]) }
+        let minus = imaginary.d < 0, tail: [SciPhrase.Piece] = [.coefficient(minus ? imaginary.negated : imaginary),.word("i")]
+        if real.d == 0 { return .init([.word(minus ? "−" : "")]+tail) }
+        return .init([.number(real),.word(minus ? " − " : " + ")]+tail)
     }
+    var label: String { phrase.label }
 }

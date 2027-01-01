@@ -1946,9 +1946,10 @@ extension CalcValue {
     /// 精确值就是个整数：没有另一种写法，来回切的那颗键不管用
     var whole: Bool { shape.map { $0.b == 0 && $0.d == 1 } ?? false }
     /// 小数：10 位有效数字，末尾的 0 不写。太大太小的写成 a × 10 的几次方
-    var decimal: (digits: String, power: Int?) {
+    var decimal: (digits: String, power: Int?) { decimal(10) }
+    func decimal(_ digits: Int) -> (digits: String, power: Int?) {
         guard d != 0 else { return ("0", nil) }
-        let (all, e) = significant(), s = String(all.reversed().drop { $0 == "0" }.reversed()), minus = d < 0 ? "−" : ""
+        let (all, e) = significant(digits), s = String(all.reversed().drop { $0 == "0" }.reversed()), minus = d < 0 ? "−" : ""
         func dotted(_ s: String, _ n: Int) -> String { s.count > n ? s.prefix(n) + "." + s.dropFirst(n) : s + String(repeating: "0", count: n - s.count) }
         guard (-4...9).contains(e) else { return (minus + dotted(s, 1), e) }
         return (minus + (e < 0 ? "0." + String(repeating: "0", count: -e - 1) + s : dotted(s, e + 1)), nil)
@@ -1969,7 +1970,8 @@ extension CalcValue {
         let s = String(format: "%.*e", shift, abs(d)).split(separator: "e"); return (s[0].filter { $0 != "." }, Int(s[1]) ?? 0)
     }
     /// 小数写成一行字
-    var plain: String { let (s, p) = decimal; return p.map { "\(s)×10^\($0 < 0 ? "−" : "")\(abs($0))" } ?? s }
+    var plain: String { plain(10) }
+    func plain(_ digits: Int) -> String { let (s, p) = decimal(digits); return p.map { "\(s)×10^\($0 < 0 ? "−" : "")\(abs($0))" } ?? s }
     /// 存进格子的字：精确的写精确值，别的写小数，大的小的用 E。末尾不带「.0」，也不留小写的 e，免得看成自然常数
     var written: String {
         if let exactly { return exactly }

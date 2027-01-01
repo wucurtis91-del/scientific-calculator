@@ -135,7 +135,7 @@ struct SciPanel: Sendable {
             return
         }
         guard items.indices.contains(i) else { return }
-        if isForm { pendingInput = form; stack.append(.result) }
+        if isForm { pendingInput = form; stack.append(.result); turned = nil }
         replayIndex = i
         form = items[i].input
         report = items[i].output
@@ -151,6 +151,9 @@ struct SciPanel: Sendable {
 
     var shift = false, format = SciFormat.standard, digits = 4
     private(set) var preferred = SciFormat.standard
+    /// 眼前这份结果按过「换成小数」「换成分数」。翻看旧结果的时候接着照它写；下一份结果、改了默认写法，都回到默认
+    enum Turn: Sendable { case decimal, exact }
+    var turned: Turn?
     static func keepingDisplay(_ old: SciPanel) -> Self {
         var p = Self()
         p.digits = old.digits
@@ -168,7 +171,7 @@ struct SciPanel: Sendable {
     }
     mutating func prefer(_ value: SciFormat) {
         guard SciFormat.defaults.contains(value) else { return }
-        preferred = value; format = value
+        preferred = value; format = value; turned = nil
     }
     mutating func flip(calc: inout Calculator) {
         guard let now = calc.now else { return }
@@ -221,7 +224,7 @@ struct SciPanel: Sendable {
     mutating func showRoots(polar: Bool) {
         guard page == .result, !report.equationRoots.isEmpty else { return }
         for (i,root) in report.equationRoots {
-            report.rows[i][1].text = root.text(polar:polar)
+            report.rows[i][1] = SciEntry(root.phrase(polar:polar))
         }
         report.polarRoots = polar
     }
@@ -255,6 +258,6 @@ struct SciPanel: Sendable {
         report = result
         archiveResult()
         drafts[form.tool] = form
-        error = nil; if !inPlace || page != .result { stack.append(.result) }
+        error = nil; if !inPlace || page != .result { stack.append(.result); turned = nil }
     }
 }

@@ -4,15 +4,15 @@ import Foundation
 struct SciEquationRoot: Sendable {
     let value: CalcComplex
     let angle: CalcAngle                                                 // 辐角是按这个单位写的，后来换了单位也不变
-    private let polarText: String
+    private let polar: SciPhrase
 
     init(_ value: CalcComplex, angle: CalcAngle) {
         self.value = value; self.angle = angle
-        let radius = (try? value.magnitude().label) ?? sciText(value.number.radius)
-        polarText = radius+" ∠ "+sciText(angle.units(value.number.principalArgument))
+        let radius = (try? value.magnitude()).map(SciPhrase.Piece.number) ?? .word(sciText(value.number.radius))
+        polar = .init([radius,.word(" ∠ "),.near(angle.units(value.number.principalArgument))])
     }
 
-    func text(polar: Bool) -> String { polar ? polarText : value.label }
+    func phrase(polar: Bool) -> SciPhrase { polar ? self.polar : value.phrase }
 }
 
 extension SciForm {
@@ -109,7 +109,7 @@ extension SciForm {
             roots = try poly.roots()
         }
         if tool == .inequality {
-            out.put("解集",try poly.inequality(layout.choices[1].text,names:exact.mapValues(\.label),knownRoots:roots))
+            out.put("解集",try poly.solution(layout.choices[1].text,exact:exact,knownRoots:roots))
             return out
         }
         var shown = choice("complexRoots") == 1 ? roots.filter { $0.im == 0 } : roots
@@ -123,7 +123,7 @@ extension SciForm {
                 let root = SciEquationRoot(value,angle:env.angle)
                 out.equationRoots[out.rows.count] = root
                 out.polarRoots = choice("polarResult") == 1
-                out.put(label,root.text(polar:out.polarRoots))
+                out.put(label,root.phrase(polar:out.polarRoots))
             } else if let v = exact[z.re] { out.put(label,v) }
             else { try out.scalar(label,z.re) }
         }

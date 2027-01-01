@@ -94,13 +94,13 @@ extension SciForm {
         if z.im == 0 { out.ans = exact.real }
         let polar = choice("polarResult") == 1
         if polar { out.put("r∠θ",z.polarText(env.angle)) }
-        out.put("a + bi",exact.label)
+        out.put("a + bi",exact.phrase)
         if z.radius > 0 {
             if !polar { out.put("r∠θ",z.polarText(env.angle)) }
             try out.scalar("arg · "+env.angle.rawValue,env.angle.units(z.principalArgument))
         }
         out.put("|z|",try exact.magnitude())
-        out.put("共轭",exact.conjugate.label)
+        out.put("共轭",exact.conjugate.phrase)
         out.put("Re",exact.real); out.put("Im",exact.imaginary)
         return out
     }

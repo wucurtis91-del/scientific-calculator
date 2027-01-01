@@ -45,6 +45,8 @@ import Foundation
             case .key(.up),.pageBy(-1): return panel.canGoEarlier
             case .key(.down),.pageBy(1): return panel.canGoLater
             case .key(.left),.key(.right): return panel.supportsReplay
+            case .key(.flip),.page(.format): return turnKey != nil       // 换小数、换分数，跟纸上那颗一样
+            case .approximate: return turnKey != nil && !decimals
             default: return false
             }
         case .factor:
@@ -97,6 +99,7 @@ import Foundation
             case .key(.down),.pageBy(1): stepReplay(1)
             case .key(.left): editReplay(atStart:false)
             case .key(.right): editReplay(atStart:true)
+            case .key(.flip),.page(.format),.approximate: turnReport()
             default: back()
             }
         case .factor:

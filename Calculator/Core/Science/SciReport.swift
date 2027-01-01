@@ -1,11 +1,47 @@
 import Foundation
 
+/// 一句话里夹着几个数的答案：a + bi、r∠θ、解集。数本身留着，换成小数时照数重写，不去拆写好的字
+struct SciPhrase: Sendable {
+    enum Piece: Sendable {
+        case word(String), number(CalcValue), coefficient(CalcValue)
+        /// 只有近似值的数
+        static func near(_ x: Double) -> Self { (try? CalcValue(nil,x)).map(Piece.number) ?? .word(sciText(x)) }
+    }
+    let pieces: [Piece]
+    init(_ pieces: [Piece]) { self.pieces = pieces }
+    var numbers: [CalcValue] {
+        pieces.compactMap { switch $0 { case .word: nil; case .number(let v), .coefficient(let v): v } }
+    }
+    /// 几个不一样的数必须看得出不一样：解集的两头，0.1 < x < 0.2 不能写成 0 < x < 0
+    var apart = false
+    func blurs(_ show: (CalcValue) -> String) -> Bool { apart && [Set(numbers.map(show)).count,Set(numbers.map(\.plain)).count].contains { $0 < Set(numbers.map(\.d)).count } }
+    /// 小数最少写几位有效数字，几个不一样的数才分得开
+    var places: Int { (10...17).first { n in Set(numbers.map { $0.plain(n) }).count == Set(numbers.map(\.d)).count } ?? 17 }
+    /// 每个数照 show 写。i 前面的系数是 1 就不写，写成两项的要括起来：((1+√5)/2)i、(√3+√2)i
+    func text(_ show: (CalcValue) -> String) -> String {
+        pieces.map { piece in
+            switch piece {
+            case .word(let s): return s
+            case .number(let v): return show(v)
+            case .coefficient(let v):
+                if v.d == 1 { return "" }
+                let s = show(v), two = v.cwSurds != nil || v.shape.map { $0.a != 0 && $0.b != 0 } == true
+                return two && s.contains("√") ? "("+s+")" : s
+            }
+        }.joined()
+    }
+    var label: String { text(\.label) }
+}
+
 struct SciEntry: Sendable {
-    var text: String
+    let text: String
     var number: CalcValue?
-    enum Display: Sendable { case preference, verification, norm1 }
+    private(set) var phrase: SciPhrase?
+    /// decimal：表格和电子表格的数，本来就写小数
+    enum Display: Sendable { case preference, decimal, verification, norm1 }
     private(set) var display = Display.preference
     init(_ text: String) { self.text = text }
+    init(_ phrase: SciPhrase) { text = phrase.label; self.phrase = phrase }
     init(verified ok: Bool, number: CalcValue) {
         text = ok ? "True" : "False"
         self.number = ok ? number : nil
@@ -19,6 +55,12 @@ struct SciEntry: Sendable {
     init(_ value: CalcValue, decimal: Bool = false) {
         text = decimal ? value.plain : value.label
         number = value
+        if decimal { display = .decimal }
+    }
+    /// 精确写法和小数不是同一串字的那几个数。验证的结论、规定写 Norm 1 的不算
+    var exacts: [CalcValue] {
+        guard display != .verification, display != .norm1 else { return [] }
+        return (number.map { [$0] } ?? phrase?.numbers ?? []).filter { $0.shape != nil && !$0.whole || $0.cwSurds != nil }
     }
     static func numeric(_ x: Double) throws -> Self { try .init(.scalar(x)) }
 }
@@ -52,6 +94,7 @@ struct SciReport: Sendable {
     var tabular: Bool { !header.isEmpty || matrix != nil || vector != nil }
     mutating func put(_ name: String,_ value: CalcValue) { rows.append([.init(name),.init(value)]) }
     mutating func put(_ name: String,_ text: String) { rows.append([.init(name),.init(text)]) }
+    mutating func put(_ name: String,_ phrase: SciPhrase) { rows.append([.init(name),.init(phrase)]) }
     mutating func scalar(_ name: String,_ x: Double) throws { put(name,try .scalar(x)) }
     mutating func statistics(_ s: SciStats,_ axis: String) throws {
         try scalar(axis == "x" ? "x̄" : "ȳ",s.mean)

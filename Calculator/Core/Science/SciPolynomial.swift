@@ -153,7 +153,9 @@ struct SciPolynomial {
         return out.sorted { $0.re == $1.re ? $0.im > $1.im : $0.re < $1.re }
     }
 
-    func inequality(_ sign: String, names: [Double:String] = [:], knownRoots: [SciComplex]? = nil) throws -> String {
+    func inequality(_ sign: String) throws -> String { try solution(sign).label }
+    /// exact：求根时留下的精确值
+    func solution(_ sign: String, exact: [Double:CalcValue] = [:], knownRoots: [SciComplex]? = nil) throws -> SciPhrase {
         guard [">","<","≥","≤"].contains(sign) else { throw CalcWoe(say: "请选择不等号。") }
         let inclusive = sign == "≥" || sign == "≤"
         let positive = sign == ">" || sign == "≥"
@@ -167,22 +169,20 @@ struct SciPolynomial {
             if real.filter({ $0 == x }).count%2 == 1 { take.toggle() }
             cells += [inclusive,take]
         }
-        func str(_ i: Int) -> String {
-            let x = unique[i]
-            return names[x] ?? sciText(x)
-        }
-        var words = [String](), i = 0
+        func end(_ i: Int) -> SciPhrase.Piece { exact[unique[i]].map(SciPhrase.Piece.number) ?? .near(unique[i]) }
+        var spans = [[SciPhrase.Piece]](), i = 0
         while i < cells.count {
             guard cells[i] else { i += 1; continue }
             let lo = i
             while i+1 < cells.count, cells[i+1] { i += 1 }
-            if lo == 0, i == cells.count-1 { return "全体实数" }
-            if lo == 0 { words.append("x \(i%2 == 0 ? "<" : "≤") \(str(i/2))") }
-            else if i == cells.count-1 { words.append("x \(lo%2 == 0 ? ">" : "≥") \(str((lo-1)/2))") }
-            else if lo == i, i%2 == 1 { words.append("x = \(str(i/2))") }
-            else { words.append("\(str((lo-1)/2)) \(lo%2 == 0 ? "<" : "≤") x \(i%2 == 0 ? "<" : "≤") \(str(i/2))") }
+            if lo == 0, i == cells.count-1 { return .init([.word("全体实数")]) }
+            if lo == 0 { spans.append([.word("x \(i%2 == 0 ? "<" : "≤") "),end(i/2)]) }
+            else if i == cells.count-1 { spans.append([.word("x \(lo%2 == 0 ? ">" : "≥") "),end((lo-1)/2)]) }
+            else if lo == i, i%2 == 1 { spans.append([.word("x = "),end(i/2)]) }
+            else { spans.append([end((lo-1)/2),.word(" \(lo%2 == 0 ? "<" : "≤") x \(i%2 == 0 ? "<" : "≤") "),end(i/2)]) }
             i += 1
         }
-        return words.isEmpty ? "无解" : words.joined(separator: " 或 ")
+        var all = SciPhrase(spans.isEmpty ? [.word("无解")] : Array(spans.joined(separator:[.word(" 或 ")])))
+        all.apart = true; return all
     }
 }

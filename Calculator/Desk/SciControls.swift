@@ -86,11 +86,15 @@ import SwiftUI
     }
     func receive(_ number: CalcValue) {
         if calculation != nil || operation != nil { stop() }             // 「再算一次」还没掷完就点了旧的，那一次不要了
+        let turned = panel.turned                                        // 点的是换过写法的数，亮出来还照那个写法
         undo = c; panel.basic(); freshLine()
         let left = c.line.here.prefix(c.line.spot.at).last
         let unfinished = !c.line.spot.path.isEmpty || left?.op == true || left?.is(.open) == true
         if c.now == nil && unfinished { c.take(number) }
-        else { c.accept(number) }
+        else {
+            c.accept(number)
+            if let turned { forceExact = turned == .exact; panel.format = turned == .exact ? .standard : .decimal }
+        }
         tapped()
     }
     func register(_ name: String) {
@@ -159,11 +163,58 @@ import SwiftUI
         }
     }
 
+    /// 照设置里的默认写法
+    private func usual(_ v: CalcValue,_ display: SciEntry.Display) -> String {
+        if panel.preferred == .standard && !prefs.io.decimal && !prefs.symbols && !prefs.mixed {
+            return prefs.tokens(display == .decimal ? v.plain : v.label)
+        }
+        return Calculator.Past(row:[],value:v).rendered(style:panel.preferred,options:prefs,digits:panel.digits)
+    }
+    /// 写成分数、根号、几分之几的 π
+    private func precise(_ v: CalcValue) -> String {
+        if let pair = v.cwSurds { return pair.text }
+        return prefs.tokens(prefs.mixed ? v.cwRatio(mixed:true) ?? v.label : v.label)
+    }
+    /// 这份结果里能换写法的数
+    private var spots: [(CalcValue,SciEntry.Display)] { panel.report.rows.flatMap { $0.flatMap { e in e.exacts.map { ($0,e.display) } } } }
+    /// 默认写的是小数：能换的那几个数，照默认一个都没写成分数、根号、π
+    private var usualDecimal: Bool { !spots.contains { usual($0.0,$0.1).contains { "/√π".contains($0) } } }
+    /// 这份结果眼前写的是小数
+    var decimals: Bool { panel.turned.map { $0 == .decimal } ?? usualDecimal }
+    /// 结果页上换写法的那颗键叫什么。换了也还是同一串字的，没有这颗键
+    var turnKey: String? {
+        let plain = usualDecimal, all = spots
+        guard all.contains(where:{ usual($0.0,$0.1) != (plain ? precise($0.0) : prefs.tokens($0.0.plain)) }) else { return nil }
+        guard panel.turned.map({ $0 == .decimal }) ?? plain else { return "换成小数" }
+        return all.contains { $0.0.shape?.b != 0 } ? "换成精确值" : "换成分数"
+    }
+    /// 除了普通计算，别的模式的结果也能一下换成小数，再一下换回来。只换写法，接着算、存进变量的还是原来的数
+    func turnReport() {
+        guard panel.page == .result, turnKey != nil else { return }
+        let plain = usualDecimal, to = !decimals
+        // 默认就一半写分数、一半写小数的（√2+√3 默认写小数），换成精确值要全换过来
+        panel.turned = to ? plain ? nil : .decimal : !plain && spots.allSatisfy { usual($0.0,$0.1) == precise($0.0) } ? nil : .exact
+        tapped()
+    }
     func shown(_ entry: SciEntry) -> String {
         if entry.display == .norm1 { return prefs.tokens(entry.text) }
-        guard entry.display != .verification, let v = entry.number else { return tr(entry.text) }
-        if panel.preferred == .standard && !prefs.io.decimal && !prefs.symbols && !prefs.mixed { return prefs.tokens(entry.text) }
-        return Calculator.Past(row:[],value:v).rendered(style:panel.preferred,options:prefs,digits:panel.digits)
+        guard entry.display != .verification else { return tr(entry.text) }
+        func turns(_ v: CalcValue) -> Bool { v.shape != nil || v.cwSurds != nil }
+        func write(_ v: CalcValue) -> String {
+            // 只有近似值的没有另一种写法，位数照设置，不跟着变。解集的两头要写成一路的，不然 1/4 < x < 0.250001 会写成 1/4 < x < 0
+            guard turns(v) else { return panel.turned != nil && entry.phrase?.apart == true ? prefs.tokens(v.plain) : usual(v,entry.display) }
+            return switch panel.turned {
+            case .decimal: prefs.tokens(v.plain)
+            case .exact: precise(v)
+            case nil: usual(v,entry.display)
+            }
+        }
+        if let v = entry.number { return write(v) }
+        guard let p = entry.phrase else { return tr(entry.text) }
+        // 解集的两头不一样，写出来却成了同一个数的，小数多写几位
+        guard p.blurs(write) else { return tr(p.text(write)) }
+        let places = p.places, plain = decimals
+        return tr(p.text { !plain && turns($0) ? precise($0) : prefs.tokens($0.plain(places)) })
     }
     var reportText: String {
         ([panel.report.header.map(tr)] + panel.report.rows.map { $0.map(shown) }).filter { !$0.isEmpty }

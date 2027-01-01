@@ -331,7 +331,7 @@ import Foundation
         try pad(); try await beside(); try await reviewed()
         try await deep()
         try await turning()
-        try await fields(); try await touch(); try await inside(); try await twin(); try numbers(); try await review()
+        try await fields(); try await touch(); try await inside(); try await twin(); try numbers(); try await decimals(); try await review()
         let homes = d.layout.apps.prefix(12)
         for app in homes {
             d.go(.home)

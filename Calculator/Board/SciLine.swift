@@ -18,7 +18,7 @@ struct SciLine: View {
         HStack(spacing:0) {
             Text(name).font(Ink.font(14*u,nil,.semibold)).foregroundStyle(Ink.pen)
                 .lineLimit(2).minimumScaleFactor(0.7).frame(width:label,alignment:.leading)
-            InkLine(row:pen.row,spot:pen.spot,room:room,high:high-8*u,u:u) { desk.placePen($0) }
+            InkLine(cell:"\(form.tool) \(form.active?.id ?? "")",row:pen.row,spot:pen.spot,room:room,high:high-8*u,u:u) { desk.placePen($0) }
             if !pending.isEmpty {
                 Text(pending).font(Ink.font(15*u,Ink.exam)).foregroundStyle(Ink.grey).lineLimit(1).minimumScaleFactor(0.7).frame(width:54*u,alignment:.trailing)
             }

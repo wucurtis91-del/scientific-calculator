@@ -73,7 +73,7 @@ extension KeyProof {
             }
         }
         // 按住拖着走：每一处都拖得到；手指滑出算式下沿、上沿，光标还在手指正上正下那一样里，不给旁边的分母、次方吸过去；往右拖光标只往右走
-        for text in ["1/2+345","sqrt(1/2+345)+6","2^10+sqrt(9)+7","12+root(3,8)/45","1/(2/3+45)+x^2"] {
+        for text in ["1/2+345","sqrt(1/2+345)+6","2^10+sqrt(9)+7","12+root(3,8)/45","1/(2/3+45)+x^2","mix(25,1,3)+46","integral(1/2+345,0,12)+6","sum(x+123,1,45)+6"] {
             d.press(.clear); d.press(.clear); d.paste(text); let row = d.c.line.row
             for size in [24.0,14] {
                 let ink = CalcInk(row,size), top = ink.stops.filter { $0.spot.path.isEmpty }
@@ -83,17 +83,26 @@ extension KeyProof {
                     try test("拖得到 \(row.spoken) \(s.spot)",got.map { abs($0.at.x-s.at.x) < 0.6 && abs($0.at.y-s.at.y) < s.s*0.3 } == true)
                 }
                 for y in [-400,-ink.box.down,0,size*0.3,ink.box.up,400] {
-                    var last = -1.0
+                    try test("\(text) 高 \(y) 拖过最左头就是最前面",ink.along(CGPoint(x:top[0].at.x-3,y:y))?.spot == top[0].spot)
+                    var last = -1.0, before: CalcSpot?
                     for x in stride(from:-20.0,through:ink.box.width+20,by:1.5) {
                         guard let got = ink.along(CGPoint(x:x,y:y)) else { throw Problem(description:"拖着拖着光标没了") }
                         let i = got.spot.path.first?.i ?? got.spot.at, edge = min(max(x,top[0].at.x),top[top.count-1].at.x)
                         let near = got.spot.path.isEmpty ? [i-1,i] : [i]       // 停在两样中间的，手指在左边那样或右边那样里都行
                         try test("\(text) 高 \(y) 拖到 \(x)，光标在手指那一样里",near.contains { row.indices.contains($0) && top[$0].at.x-0.01 <= edge && edge <= top[$0+1].at.x+0.01 })
                         let now = Double(i)+(got.spot.path.isEmpty ? 0 : 0.5); try test("\(text) 高 \(y) 往右拖不倒退",now >= last); last = now
+                        if let b = before, b.path == got.spot.path { try test("\(text) 高 \(y) 拖到 \(x)，同一层里也不倒退",got.spot.at >= b.at) }
+                        before = got.spot
                     }
                 }
             }
         }
+        // 并排写着的大字那一格：手指在它哪个字的正底下、正上头，光标就在哪个字，不给旁边的上下限、分母吸过去
+        for text in ["integral(123,0,5)","sum(123,1,5)","prod(123,1,5)","mix(25,1,3)"] { for size in [24.0,14] {
+            d.press(.clear); d.press(.clear); d.paste(text); let ink = CalcInk(d.c.line.row,size)
+            let own = ink.stops.filter { $0.spot.path.count == 1 && $0.spot.path[0].slot == 0 }; try test("大字那一格 "+text,own.count >= 3)
+            for s in own { for y in [-400,-ink.box.down,ink.box.up,400] { try test("\(text) 手指高 \(y)，在第 \(s.spot.at) 个字底下",ink.along(CGPoint(x:s.at.x,y:y))?.spot == s.spot) } }
+        } }
         // 几次根左边：点在小字那么高，进小字里；点在大字那么高，才在整个根号前面
         for size in [24.0,17,12] {
             d.press(.clear); d.press(.clear); d.paste("root(3,8)"); let root = CalcInk(d.c.line.row,size)
@@ -127,10 +136,20 @@ extension KeyProof {
             try d.panel.form.refreshSheet(env:.init(angle:d.c.angle,memory:d.c.memory,ans:d.c.ans)); d.panel.form.sheetTools.automatic = false
             d.pick(0); try press("5"); d.enter(); d.pick(chosen ? 1 : 2); d.c.memory.values["B"] = nil
             try test("露着的还是上次算的",d.panel.form.shownValue(d.panel.form.fields[1].id)?.d == 2)
-            if InkTouch.lands(nil,[.init("存入 B") {}]) { d.pick(1) }
+            if InkTouch.lands(nil,live:chosen,[.init("存入 B") {}]) { d.pick(1) }
             d.storeCell(at:1,in:"B"); try test("存的是看得见的那个（选中了：\(chosen)）",d.c.memory.values["B"]?.d == 2)
+            try test("存完还在原来那一格",d.panel.form.selected == (chosen ? 1 : 2))
         }
-        try test("没有单子可弹，按住松手还是选中它",InkTouch.lands(nil,[]))
+        let some = CalcInk([.sign(.digit(7))],20).stops.first
+        try test("没有单子可弹，按住松手还是选中它",InkTouch.lands(nil,live:false,[]) && InkTouch.lands(some,live:false,[]))
+        try test("正写着的按住松手，光标放下去再弹单子",InkTouch.lands(some,live:true,[.init("粘贴") {}]))
+        try test("算完的、没选中的只弹单子",!InkTouch.lands(some,live:false,[.init("粘贴") {}]) && !InkTouch.lands(nil,live:true,[.init("存入 A") {}]))
+        // 存的是别的格子：正在写的这一格一个字也不动，=2e 还等着看后面是不是次方
+        form(.sheet); d.c.scientificKey = false; d.pick(1); d.write(typed:"=1+1"); d.enter(); d.pick(0)
+        for ch in "=2e" { d.write(typed:String(ch)) }
+        d.storeCell(at:1,in:"D"); try test("存进去的是 2",d.c.memory.values["D"]?.d == 2)
+        d.write(typed:"3"); d.settle()
+        try test("接着敲还是 2000，得 \(d.panel.form.entries["A1"] ?? "空")",(try? SciSheet(d.panel.form.entries,.init()).values(only:["A1"])["A1"])?.d == 2000)
         // 很长的答案缩到底也放不下：左右滚，算式还整个露着
         restart()
     }

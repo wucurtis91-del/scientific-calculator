@@ -51,11 +51,24 @@ struct Caret: View {
     }
 }
 
+extension InkTouch.Pan {
+    /// 算过的旧式子平时从头露起，只有拖着的时候才往左挪，松手就回去
+    init(old ink: CalcInk, room: CGFloat, _ aim: InkAim) { let over = max(0, ink.box.width + 2 - room); self.init(room: room, over: over, push: min(over, max(0, aim.push ?? 0))) }
+}
+
 /// 这块地方点得着、按住能拖，手指的位置换成式子里的一处交出去。没有式子可定位（长数据列、只显示数值的格子）就交 nil
 struct InkTouch: ViewModifier {
     /// 露着多宽、放不下的有多长、现在往左挪了多少
-    struct Pan { let room: CGFloat, over: CGFloat, push: CGFloat }
+    struct Pan {
+        let room: CGFloat, over: CGFloat, push: CGFloat
+        /// 手指想挪到 p，真能挪到哪。窗口拉宽了，原来藏着的可能全露出来了
+        func held(_ p: CGFloat?) -> CGFloat { min(over, max(0, p ?? push)) }
+    }
     let ink: CalcInk?, corner: CGPoint
+    /// 是哪一格、写着什么。按着的时候它变了（外接键盘又敲了字、按 Tab 去了别的格子），这一回就不算了：不然光标会落到另一格、另一个式子里去
+    var what: AnyHashable = 0
+    /// 光标这会儿就在这块地方。算完了的那一行、没选中的格子都没有
+    var live = false
     @Binding var aim: InkAim
     /// 往下多接一截：手指常常点在字的下面一点
     var below: CGFloat = 0
@@ -63,14 +76,15 @@ struct InkTouch: ViewModifier {
     /// 按住没滑就松手，在光标那儿弹出来的几样
     var menu: () -> [CalcPop.Row] = { [] }
     let place: (CalcSpot?) -> Void
-    /// 按住松手，要不要先把光标放下去。露着算出来的数、没有光标可放的，有单子就只弹单子：先放下去它会变回公式，存的就不是看见的那个数了
-    static func lands(_ stop: CalcInk.Stop?, _ rows: [CalcPop.Row]) -> Bool { stop != nil || rows.isEmpty }
+    /// 按住松手，要不要先把光标放下去。正写着的才放。别的有单子就只弹单子，不动它：算完的一行放下去就成了接着改旧式子，粘贴会插到它中间；
+    /// 格子放下去就选中了它，正在写的那一格跟着收尾，露着的数也变回公式，存的就不是看见的那个了
+    static func lands(_ stop: CalcInk.Stop?, live: Bool, _ rows: [CalcPop.Row]) -> Bool { stop != nil && live || rows.isEmpty }
     #if os(iOS)
     @State private var hold = InkHold()
     #endif
     func body(content: Content) -> some View {
         #if os(iOS)
-        let _ = hold.touch = self                                        // 拖到一半式子挪了、换了，手里的也要是新的
+        let _ = hold.touch = .init(ink: ink, corner: corner, aim: $aim, live: live, pan: pan, menu: menu, place: place)      // 拖到一半式子挪了地方，手里的也要是新的
         #endif
         content.contentShape(Reach(below: below))
             .onTapGesture(coordinateSpace: .local) { p in aim.ghost = nil; place(ink?.stop(under: p, corner: corner)?.spot) }
@@ -80,8 +94,8 @@ struct InkTouch: ViewModifier {
             })
             #if os(iOS)
             .gesture(InkHold.Press(hold: hold, long: ink == nil)).gesture(InkHold.Click(hold: hold))
-            .onAppear { hold.touch = self }
-            .onDisappear { hold.drop(); hold.touch = nil }                // 两边互相拿着，不放手就一直占着内存
+            .onChange(of: what) { hold.forget() }
+            .onDisappear { hold.forget() }
             .sensoryFeedback(trigger: aim.held?.spot) { old, new in
                 !CalcDesk.now.prefs.haptic || new == nil ? nil : old == nil ? .impact(weight: .light, intensity: 0.7) : .selection
             }
@@ -97,11 +111,14 @@ struct InkTouch: ViewModifier {
 /// 按住再滑。拖着的时候只挪画面上的光标，松手才真的放下去：旧式子松手才拿下来，格子松手才选中。
 /// 按住以前就滑的是翻页，归滚动；按住以后滑动就归光标，纸不跟着动
 @MainActor final class InkHold: NSObject, UIGestureRecognizerDelegate {
-    fileprivate var touch: InkTouch?
+    /// 按着的是什么。不能直接拿着 InkTouch：它也拿着我，两边都不放手就一直占着内存
+    fileprivate struct Grip { let ink: CalcInk?, corner: CGPoint; @Binding var aim: InkAim; let live: Bool, pan: InkTouch.Pan?, menu: () -> [CalcPop.Row], place: (CalcSpot?) -> Void }
+    fileprivate var touch: Grip?
     private var finger = CGPoint.zero, start = CGPoint.zero, turned = CGPoint.zero      // turned：上一次换地方时手指在哪
     private var shift = CGSize.zero, wide = CGSize.zero                  // 这块地方的左上角在放大镜那一层的哪里、在窗口的哪里
+    private var first: CalcSpot?                                         // 刚按住时光标在哪
     private var since = Date.now                                         // 从什么时候起算按住
-    private var bare = false, slid = false, done = false                 // bare：是手指，不是笔也不是指针；done：单子已经弹了，后面不管了
+    private var bare = false, slid = false, done = false                 // bare：是手指，不是笔也不是指针；done：单子已经弹了，或者这一回不算了，后面不管了
     private var glass: UITextLoupeSession?
     private var low = false                                              // 上头放不下系统的放大镜，用自己画的
     private var walk: Task<Void, Never>?
@@ -130,7 +147,7 @@ struct InkTouch: ViewModifier {
             return g
         }
         func handleUIGestureRecognizerAction(_ g: UITapGestureRecognizer, context: Context) {
-            guard g.state == .ended else { return }
+            guard g.state == .ended, hold.touch?.menu().isEmpty == false else { return }      // 没有单子可弹的什么也不做：旧式子不能一右键就把正写着的换掉
             hold.finger = context.converter.localLocation
             hold.settle(offer: true, global: context.converter.location(in: .global))
         }
@@ -141,6 +158,8 @@ struct InkTouch: ViewModifier {
         bare = t.type == .direct
         return true
     }
+    /// 按着右键不放的不算按住
+    func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { !g.buttonMask.contains(.secondary) }
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { other is UIHoverGestureRecognizer }
 
     private func heard(_ g: UILongPressGestureRecognizer, at p: CGPoint, global: CGPoint) {
@@ -149,20 +168,26 @@ struct InkTouch: ViewModifier {
         shift = CGSize(width: inView.x - p.x, height: inView.y - p.y); wide = CGSize(width: global.x - p.x, height: global.y - p.y)
         switch g.state {
         case .began:
-            finger = p; start = p; since = .now; slid = false; done = touch?.ink == nil
-            if done { return settle(offer: true, global: global) }
-            touch?.aim = InkAim(ghost: nil, held: aimed(), push: touch?.pan?.push)
-            turned = p
-            low = false
+            finger = p; start = p; since = .now; slid = false; done = false; low = false
+            guard let t = touch, let ink = t.ink else {                  // 没有光标可拖：有单子马上弹；没有的跟点一下一样，松手才算，滑开了、给打断了都不算
+                if touch?.menu().isEmpty == false { done = true; settle(offer: true, global: global) }
+                return
+            }
+            t.aim = InkAim(ghost: nil, held: aimed(), push: t.pan?.push)
+            turned = p; first = t.aim.held?.spot
             if bare, let (_, r) = spot() {
-                low = r.minY + wide.height < InkLens.need
+                // 看整条式子最高的那一处，不看光标这会儿在哪：从分母拖到分子，半路上不用换一块
+                low = (ink.stops.map { ink.caret($0, corner: corner(t)).minY }.min() ?? r.minY) + wide.height < InkLens.need
                 if !low { glass = UITextLoupeSession.begin(at: inView, fromSelectionWidgetView: nil, in: view) }
             }
             look()
         case .changed where !done:
             finger = p
-            if hypot(p.x - start.x, p.y - start.y) > 8 { slid = true }
-            turn(); look(); if slid { stroll() }
+            turn()
+            let far = hypot(p.x - start.x, p.y - start.y)
+            if far > 8 || far > 4 && touch?.aim.held?.spot != first { slid = true }      // 格子里的字小，挪一个字也就五六点
+            look(); if slid { stroll() }
+        case .ended where !done && touch?.ink == nil: if !slid { settle(offer: false, global: global) }
         case .ended where !done:
             finger = p; turn(); settle(offer: !slid && since.timeIntervalSinceNow < -0.2, global: global)     // 点得慢了一点不算要单子
         case .cancelled, .failed: drop()
@@ -174,22 +199,24 @@ struct InkTouch: ViewModifier {
         guard let t = touch else { return }
         let stop = t.aim.held ?? aimed(), rows = offer ? t.menu() : []
         let spot = stop.flatMap { s in t.ink?.caret(s, corner: corner(t)) } ?? CGRect(origin: finger, size: .zero)
-        if InkTouch.lands(stop, rows) { t.place(stop?.spot) }
+        if InkTouch.lands(stop, live: t.live, rows) { t.place(stop?.spot) }
         drop()
         CalcPop.now.grow(from: spot.offsetBy(dx: global.x - finger.x, dy: global.y - finger.y), rows)
     }
+    /// 手底下的东西换了、不见了：光标放回原处，再松手也不算
+    func forget() { done = true; drop() }
     func drop() {
         walk?.cancel(); walk = nil; glass?.invalidate(); glass = nil
         if low { low = false; InkLens.now.hide() }
         if let t = touch, t.aim.held != nil || t.aim.push != nil { t.aim = InkAim() }
     }
     /// 式子左上角这会儿在哪。刚往旁边挪了一点、画面还没跟上的，也算进去
-    private func corner(_ t: InkTouch) -> CGPoint { CGPoint(x: t.corner.x + (t.pan?.push ?? 0) - (t.aim.push ?? t.pan?.push ?? 0), y: t.corner.y) }
+    private func corner(_ t: Grip) -> CGPoint { CGPoint(x: t.corner.x + (t.pan.map { $0.push - $0.held(t.aim.push) } ?? 0), y: t.corner.y) }
     private func aimed() -> CalcInk.Stop? {
         guard let t = touch else { return nil }
         var p = finger
         if let pan = t.pan, pan.over > 0 {                               // 还藏着字的那一头是淡的，光标不停在淡掉的那一截里
-            let left = t.corner.x + pan.push, push = t.aim.push ?? pan.push, soft = min(22, pan.room * 0.1)
+            let left = t.corner.x + pan.push, push = pan.held(t.aim.push), soft = min(22, pan.room * 0.1)
             if push > 1 { p.x = max(p.x, left + soft) }
             if pan.over - push > 1 { p.x = min(p.x, left + pan.room - soft) }
         }
@@ -214,8 +241,8 @@ struct InkTouch: ViewModifier {
     }
     /// 长式子拖到边上，藏着的那一头慢慢挪出来，越靠边越快。手指停着不动也接着挪
     private var pull: CGFloat {
-        guard let t = touch, let pan = t.pan, pan.over > 0 else { return 0 }
-        let x = finger.x - t.corner.x - pan.push, edge = min(pan.room * 0.14, 44), push = t.aim.push ?? pan.push
+        guard let t = touch, t.ink != nil, let pan = t.pan, pan.over > 0 else { return 0 }
+        let x = finger.x - t.corner.x - pan.push, edge = min(pan.room * 0.14, 44), push = pan.held(t.aim.push)
         if x < edge, push > 0 { return max(-1, (x - edge) / edge) }
         if x > pan.room - edge, push < pan.over { return min(1, (x - pan.room + edge) / edge) }
         return 0
@@ -224,7 +251,7 @@ struct InkTouch: ViewModifier {
         guard walk == nil, pull != 0 else { return }
         walk = Task { [weak self] in
             while let self, !Task.isCancelled, let t = touch, let pan = t.pan, pull != 0 {
-                t.aim.push = min(pan.over, max(0, (t.aim.push ?? pan.push) + pull * 5)); turn(); look()
+                t.aim.push = pan.held(pan.held(t.aim.push) + pull * 5); turn(); look()
                 try? await Task.sleep(for: .milliseconds(16))
             }
             if !Task.isCancelled { self?.walk = nil }

@@ -114,10 +114,10 @@ struct CalcOldLine: View {
         let desk = CalcDesk.now
         let value = p.rendered(style:desk.panel.preferred,options:desk.prefs,digits:desk.panel.digits,shift:0)
         let tree: MathTree = p.extra == .normal && !desk.prefs.io.linear && value == p.value.exactly ? p.value.tree() : .txt(value,"n")
-        let ink = InkFit.ink(p.row, 16 * u, room: room * 0.56)
+        let ink = InkFit.ink(p.row, 16 * u, room: room * 0.56), pan = InkTouch.Pan(old: ink, room: room * 0.56, aim)
         HStack(alignment: .center, spacing: 10 * u) {
-            InkCaret(ink: ink, row: p.row, spot: nil, aim: aim, calm: false).frame(maxWidth: room * 0.56, alignment: .leading).clipped().frame(maxWidth: .infinity, minHeight: 34 * u, alignment: .leading)
-                .modifier(InkTouch(ink: ink, corner: CGPoint(x: 0, y: (max(34 * u, ink.box.height + 2) - ink.box.height - 2) / 2), aim: $aim) { CalcDesk.now.recall(p, at: $0) })
+            InkCaret(ink: ink, row: p.row, spot: nil, aim: aim, calm: false).offset(x: -pan.push).frame(maxWidth: room * 0.56, alignment: .leading).clipped().frame(maxWidth: .infinity, minHeight: 34 * u, alignment: .leading)
+                .modifier(InkTouch(ink: ink, corner: CGPoint(x: -pan.push, y: (max(34 * u, ink.box.height + 2) - ink.box.height - 2) / 2), what: AnyHashable(p.row), aim: $aim, pan: pan) { CalcDesk.now.recall(p, at: $0) })
                 .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityAction { CalcDesk.now.recall(p) }
                 .accessibilityLabel("↺ "+desk.tr(p.row.spoken)).accessibilityHint(desk.tr("拿下来接着改"))
             Button { CalcDesk.now.take(p.value) } label: { MathFit(tree: .row([.txt("=", "n"), .txt(" ", "o"), tree]), size: 16 * u, room: room * 0.4, most: 60 * u).frame(minHeight: 34 * u).contentShape(.rect) }
@@ -130,7 +130,7 @@ struct CalcOldLine: View {
 struct CalcNowLine: View {
     let ink: CalcInk, row: CalcRow, spot: CalcSpot?, room: CGFloat, high: CGFloat, u: CGFloat
     var calm = false                                                     // 报着错，光标直接到，不滑
-    var name = "算式"
+    var name = "算式", cell = ""                                          // cell：填写页里是哪一格
     var below: CGFloat = 0                                               // 底下空着的那一截也接得住手指
     var place: (CalcSpot) -> Void = { CalcDesk.now.place($0) }
     var paste: (String) -> Void = { CalcDesk.now.paste($0) }
@@ -144,7 +144,7 @@ struct CalcNowLine: View {
         .offset(x:-push).animation(still || calm || aim.push != nil ? nil : Moves.fade(0.12),value:push)
         .frame(width:room,height:high,alignment:.leading)
         .mask { HStack(spacing: 0) { LinearGradient(colors: [.black.opacity(push > 1 ? 0 : 1), .black], startPoint: .leading, endPoint: .trailing).frame(width: 16 * u); Color.black; LinearGradient(colors: [.black, .black.opacity(over - push > 1 ? 0 : 1)], startPoint: .leading, endPoint: .trailing).frame(width: 16 * u) }.padding(.horizontal, -2).padding(.vertical, -6) }
-        .modifier(InkTouch(ink: ink, corner: CGPoint(x: -push, y: (high - ink.box.height - 2) / 2), aim: $aim, below: below, pan: .init(room: room, over: over, push: push),
+        .modifier(InkTouch(ink: ink, corner: CGPoint(x: -push, y: (high - ink.box.height - 2) / 2), what: [AnyHashable(cell), AnyHashable(row)], live: spot != nil, aim: $aim, below: below, pan: .init(room: room, over: over, push: push),
                            menu: { [clip] }) { if let s = $0 { place(s) } })
         .accessibilityElement(children: .ignore).accessibilityLabel(CalcDesk.now.tr(row.isEmpty ? "还没写" : row.spoken)).accessibilityIdentifier(name)
         .accessibilityAction(named: Text(clip.name), clip.act)
@@ -152,10 +152,10 @@ struct CalcNowLine: View {
 }
 /// 填写页里正在写的那一格，跟上面那一行同一套：放不下先缩，再放不下跟着光标挪
 struct InkLine: View {
-    let row: CalcRow, spot: CalcSpot, room: CGFloat, high: CGFloat, u: CGFloat, place: (CalcSpot) -> Void
+    let cell: String, row: CalcRow, spot: CalcSpot, room: CGFloat, high: CGFloat, u: CGFloat, place: (CalcSpot) -> Void
     var body: some View {
         let a = CalcInk(row, 23 * u); var k = min(1, max(0.6, room / (a.box.width + 6)), high / (a.box.height + 2)), i = k > 0.99 ? a : CalcInk(row, 23 * u * k)
         for _ in 0..<4 where i.box.height + 2 > high + 0.5 && k > 0.2 { k *= 0.92 * high / (i.box.height + 2); i = CalcInk(row, 23 * u * k) }
-        return CalcNowLine(ink: i, row: row, spot: spot, room: room, high: high, u: u, name: "输入行", place: place, paste: { CalcDesk.now.pasteFields($0) })
+        return CalcNowLine(ink: i, row: row, spot: spot, room: room, high: high, u: u, name: "输入行", cell: cell, place: place, paste: { CalcDesk.now.pasteFields($0) })
     }
 }

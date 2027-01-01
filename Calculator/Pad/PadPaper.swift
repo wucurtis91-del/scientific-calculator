@@ -49,10 +49,10 @@ struct PadPaper: View {
                 VStack(alignment:.trailing,spacing:2*u) {
                     if let say = c.say {
                         Text(desk.tr(say)).font(Ink.font(17*u)).fixedSize(horizontal:false,vertical:true)
-                            .frame(maxWidth:.infinity,alignment:.leading)
+                            .frame(maxWidth:.infinity,alignment:.leading).allowsHitTesting(false)      // 按在字上也算按在空白处
                     } else if c.now != nil { answer(c,f,room); beside(c) }
                     else if !c.word.isEmpty {                            // 键盘敲了一半的 si，也显示出来
-                        Text(c.word).font(Ink.font(18*u,Ink.exam)).foregroundStyle(Ink.grey).frame(maxWidth:.infinity,alignment:.leading)
+                        Text(c.word).font(Ink.font(18*u,Ink.exam)).foregroundStyle(Ink.grey).frame(maxWidth:.infinity,alignment:.leading).allowsHitTesting(false)
                     }
                 }.frame(maxWidth:.infinity,minHeight:f.foot,alignment:.topTrailing)
                     .animation(still ? nil : Moves.fade(0.11),value:desk.output)
@@ -73,7 +73,7 @@ struct PadPaper: View {
             Button { CalcClicks.key(.shift); desk.flipOutput() } label: {
                 MathLine(tree:tree,size:18*u).fixedSize().foregroundStyle(Ink.grey)
                     .frame(minWidth:44*u,minHeight:40*u,alignment:.trailing).contentShape(.rect)
-            }.buttonStyle(.plain).firstClick().accessibilityLabel(desk.tr("标准 ↔ 小数"))
+            }.buttonStyle(.plain).firstClick().contextMenu { menu }.accessibilityLabel(desk.tr("标准 ↔ 小数"))
         }
     }
     private func other(_ n: Calculator.Past) -> MathTree? {
@@ -111,15 +111,15 @@ private struct PadPast: View {
     let desk: CalcDesk, p: Calculator.Past, room: CGFloat, u: CGFloat, on: Bool
     @State private var aim = InkAim()
     var body: some View {
-        let ink = InkFit.ink(p.row,19*u,room:room*0.54)
+        let ink = InkFit.ink(p.row,19*u,room:room*0.54), pan = InkTouch.Pan(old:ink,room:room*0.54,aim)
         let value = p.rendered(style:desk.panel.preferred,options:desk.prefs,digits:desk.panel.digits,shift:0)
         let exact = p.extra == .normal && !desk.prefs.io.linear && value == p.value.exactly
         let tree = MathTree.row([.txt("=","n"),.txt(" ","o"),exact ? p.value.tree() : .txt(value,"n")])
         let box = MathTypesetter().box(tree,19*u,inline:false)
         let fit = max(0.45,min(1,room*0.42/max(box.width+2,1),72*u/max(box.height+2,1)))
         HStack(spacing:12*u) {
-            InkCaret(ink:ink,row:p.row,spot:nil,aim:aim,calm:false).frame(maxWidth:room*0.54,alignment:.leading).clipped().frame(maxWidth:.infinity,minHeight:44*u,alignment:.leading)
-                .modifier(InkTouch(ink:ink,corner:CGPoint(x:0,y:(max(44*u,ink.box.height+2)-ink.box.height-2)/2),aim:$aim) { CalcClicks.key(.shift); desk.recall(p,at:$0) })
+            InkCaret(ink:ink,row:p.row,spot:nil,aim:aim,calm:false).offset(x:-pan.push).frame(maxWidth:room*0.54,alignment:.leading).clipped().frame(maxWidth:.infinity,minHeight:44*u,alignment:.leading)
+                .modifier(InkTouch(ink:ink,corner:CGPoint(x:-pan.push,y:(max(44*u,ink.box.height+2)-ink.box.height-2)/2),what:AnyHashable(p.row),aim:$aim,pan:pan) { CalcClicks.key(.shift); desk.recall(p,at:$0) })
                 .accessibilityElement(children:.ignore).accessibilityAddTraits(.isButton).accessibilityAction { desk.recall(p) }
                 .accessibilityLabel("↺ "+desk.tr(p.row.spoken)).accessibilityHint(desk.tr("拿下来接着改"))
             Button { CalcClicks.key(.shift); desk.take(p.value) } label: {

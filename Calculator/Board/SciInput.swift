@@ -219,6 +219,8 @@ private struct Loosely: ViewModifier {
 /// 一格：名字和写了的式子。点在式子的哪里，光标就落在哪里
 private struct SciCell: View {
     let desk: CalcDesk, field: SciField, index: Int, value: CalcValue?, single: Bool, tight: Bool, room: CGFloat, u: CGFloat
+    @Environment(\.accessibilityVoiceOverEnabled) private var voice
+    @Environment(\.accessibilitySwitchControlEnabled) private var switches
     @State private var corner = CGPoint.zero                             // 式子左上角在这一格的哪里
     @State private var aim = InkAim()
     @State private var pan = CWScroll()
@@ -229,6 +231,7 @@ private struct SciCell: View {
         let ink = CellInk.ink(row,17*u,room:room,most:most,least:least,keep:!on || value != nil), wider = ink.box.width+2-room, over = wider > 1 ? wider : 0
         // 缩小一点还放不下的：正在写的跟着光标挪，别的从头露起，负号和前几位先看得见
         let push = aim.push.map { pan.stay($0,overflow:over) } ?? pan.follow(value == nil && on ? pen.flatMap { p in ink.stops.first { $0.spot == p.spot }?.at.x } : 0,width:room,overflow:over)
+        let fixed = value != nil || form.sheetTools.selection != nil     // 露着算出来的数，或者正在选引用、选填充到哪儿：认的是整格，没有光标可放
         let flow = single ? AnyLayout(HStackLayout(spacing:8*u)) : AnyLayout(VStackLayout(spacing:1*u))
         flow {
             Text(desk.tr(field.name)).font(Ink.font((single ? 14 : 12)*u,nil,.medium)).foregroundStyle(on ? Ink.pen : Ink.grey)
@@ -245,11 +248,11 @@ private struct SciCell: View {
         .overlay { RoundedRectangle(cornerRadius:10*u,style:.continuous).strokeBorder(Ink.pen.opacity(0.75),lineWidth:1.25*u).opacity(on ? 1 : 0) }
         .animation(Moves.fade(0.12),value:on)
         .coordinateSpace(.named(CellInk.space))
-        .modifier(InkTouch(ink:value == nil ? ink : nil,corner:corner,aim:$aim,pan:.init(room:room,over:over,push:push),menu:store) { desk.pick(index,at:$0) })
+        .modifier(InkTouch(ink:fixed ? nil : ink,corner:corner,what:[AnyHashable(field.id),AnyHashable(fixed),AnyHashable(row)],live:on,aim:$aim,pan:.init(room:room,over:over,push:push),menu:store) { desk.pick(index,at:$0) })
         .firstClick()
         .accessibilityElement(children:.ignore).accessibilityAddTraits(on ? [.isButton,.isSelected] : .isButton).accessibilityAction { desk.pick(index) }
         .accessibilityLabel(desk.tr("输入栏")+" "+desk.tr(field.name)).accessibilityValue(raw.isEmpty ? desk.tr("空") : raw)
-        .accessibilityActions { if on { ForEach(store(),id:\.name) { r in Button(r.name,action:r.act) } } }
+        .accessibilityActions { if on || voice || switches { ForEach(store(),id:\.name) { r in Button(r.name,action:r.act) } } }
     }
     /// 正在选引用、选填充到哪儿的，点的是另一格，不弹
     private func store() -> [CalcPop.Row] {

@@ -115,7 +115,8 @@ import SwiftUI
         } catch { panel.error = Self.message(error) }
     }
     func storeCell(at index: Int, in name: String) {
-        stop(); settle(); stored = ""
+        stop(); stored = ""
+        if index == panel.form.selected { settle() }                     // 存的是别的格子，正在写的这一格敲了一半的字不动
         do {
             try panel.form.storeCell(at:index,in:name,calc:&c)
             stored = name + " = " + prefs.registerText(name,in:c.memory)
